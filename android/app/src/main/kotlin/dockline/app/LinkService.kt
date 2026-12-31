@@ -140,6 +140,7 @@ class LinkService : Service() {
         }
         secret = key
         relayUrl = store.relay
+        if (!ScreenService.sharing) Flavor.restore(this)
         phone = Phone(this)
         instance = this
         val filter = IntentFilter().apply {

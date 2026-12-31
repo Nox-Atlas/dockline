@@ -13,8 +13,20 @@ android {
         applicationId = "io.github.noxatlas.dockline"
         minSdk = 33
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.5.0"
+        versionCode = 11
+        versionName = "0.5.1"
+    }
+    flavorDimensions += "edition"
+    productFlavors {
+        create("lite") {
+            dimension = "edition"
+            resValue("string", "app_name", "Dockline")
+        }
+        create("full") {
+            dimension = "edition"
+            applicationIdSuffix = ".full"
+            resValue("string", "app_name", "Dockline Complète")
+        }
     }
     if (signing != null) signingConfigs.create("release") {
         storeFile = file(signing)

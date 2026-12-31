@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+
+- Deux applications Android : « Dockline » (allégée, identifiant inchangé) et « Dockline Complète » (contrôle souris et clavier, baisse de luminosité).
+- PC : les boutons de contrôle n'apparaissent qu'avec Dockline Complète.
+
 ## 0.5.0
 
 - Version allégée : plus de service d'accessibilité (ni souris ni clavier du PC sur le téléphone), plus de baisse de luminosité, ouverture d'une appli confirmée par un toucher sur le téléphone.

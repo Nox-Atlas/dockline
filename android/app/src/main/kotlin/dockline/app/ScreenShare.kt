@@ -87,6 +87,12 @@ class ScreenService : Service() {
                     .setTimeoutAfter(60_000)
                     .build()
             )
+            Flavor.openDirectly(context, open)
+        }
+
+        /** Runs on the capture thread, then tells the PC the new state. */
+        fun whileSharing(action: (Context) -> Unit) {
+            instance?.let { it.handler.post { if (it.display != null) { action(it); report("on") } } }
         }
 
         fun stop(context: Context) {
@@ -100,6 +106,7 @@ class ScreenService : Service() {
 
         fun report(state: String = if (sharing) "on" else "off") {
             val message = JSONObject().put("t", "screen.state").put("state", state)
+            Flavor.describe(instance, message)
             LinkService.broadcast(message)
         }
     }
@@ -136,12 +143,17 @@ class ScreenService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == "light") {
+            whileSharing { Flavor.restore(it) }
+            return START_NOT_STICKY
+        }
         startForeground(
             2, Notification.Builder(this, "screen")
                 .setSmallIcon(R.drawable.ic_dockline)
                 .setContentTitle("Écran partagé avec le PC")
-                .setContentText("Le bouton marche/arrêt coupe le partage.")
+                .setContentText(Flavor.STOP_HINT)
                 .addAction(Notification.Action.Builder(null, "Arrêter", stop).build())
+                .also { Flavor.addActions(this, it) }
                 .setOngoing(true)
                 .build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         )
@@ -175,6 +187,7 @@ class ScreenService : Service() {
         @Suppress("DEPRECATION")
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "dockline:screen").apply { acquire(3_600_000) }
+        Flavor.sharing(this)
         report("on")
     }
 
@@ -270,6 +283,7 @@ class ScreenService : Service() {
 
     override fun onDestroy() {
         instance = null
+        Flavor.restore(this)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(rotation)
         handler.post {
             val old = encoder

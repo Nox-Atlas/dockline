@@ -169,7 +169,7 @@
 
         <DockPanel Grid.Column="1" x:Name="AppsPage" Margin="32,24" Visibility="Collapsed">
             <TextBlock DockPanel.Dock="Top" Text="Applis du téléphone" Style="{StaticResource Title}" Margin="0,0,0,6"/>
-            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,14" Text="Un clic envoie une notification au téléphone : touche-la pour ouvrir l'appli. Il doit être déverrouillé."/>
+            <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,14" Text="Un clic ouvre l'appli sur le téléphone ou y envoie une notification à toucher. Il doit être déverrouillé."/>
             <TextBox DockPanel.Dock="Top" x:Name="AppSearch" Style="{StaticResource Field}" Tag="Rechercher une appli" Margin="0,0,0,14"/>
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="Apps">

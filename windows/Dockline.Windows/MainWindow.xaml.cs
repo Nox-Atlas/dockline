@@ -208,6 +208,7 @@ partial class MainWindow : Window
         foreach (var each in new UIElement[] { MessagesPage, NotificationsPage, CallsPage, AppsPage, ScreenHost, SettingsPage })
             each.Visibility = each == page ? Visibility.Visible : Visibility.Collapsed;
         if (page != SettingsPage) ShowPairing(false);
+        if (page == ScreenHost) screen.Focus();
     }
 
     private void ShowState(string? state)
@@ -286,7 +287,7 @@ partial class MainWindow : Window
                     break;
                 case "apps.list": FillApps(m); break;
                 case "app.opened": OnOpened(Get(m, "state")); break;
-                case "screen.state": screen.ShowState(Get(m, "state")); break;
+                case "screen.state": screen.ShowState(Get(m, "state"), m["control"]?.GetValue<bool>(), m["canDim"]?.GetValue<bool>(), Flag(m, "dimmed")); break;
                 case "notif.status": AccessWarning.Visibility = Flag(m, "access") ? Visibility.Collapsed : Visibility.Visible; break;
                 case "notif": AddNotification(m); break;
                 case "notif.removed": RemoveNotification(Get(m, "key")); break;
@@ -489,6 +490,10 @@ partial class MainWindow : Window
     {
         switch (state)
         {
+            case "opened":
+                NavScreen.IsChecked = true;
+                screen.Start();
+                break;
             case "asked": Note("Touche la notification sur le téléphone pour ouvrir l'application."); break;
             case "locked": Note("Déverrouille le téléphone, puis recommence."); break;
             default: Note("Application introuvable sur le téléphone."); break;

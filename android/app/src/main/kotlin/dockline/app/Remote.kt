@@ -111,6 +111,7 @@ object Remote {
         val state = when {
             intent == null -> "missing"
             context.getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "locked"
+            Flavor.openDirectly(context, intent) -> "opened"
             else -> {
                 // Android does not let a background app open another: a touch on the phone does it.
                 ask(context, intent)

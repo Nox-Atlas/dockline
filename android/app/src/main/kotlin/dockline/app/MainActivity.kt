@@ -51,6 +51,8 @@ class MainActivity : ComponentActivity() {
         notifications = getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(ComponentName(this, NotifListener::class.java)),
         battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+        dimming = Flavor.dimming(this),
+        control = Flavor.control(),
         crash = CrashReport.file(this).exists(),
     )
 
@@ -66,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putBoolean("asked", true).apply()
             }
             UiAction.Notifications -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            UiAction.Battery -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, here))
+            UiAction.Battery, UiAction.Dimming, UiAction.ControlOn, UiAction.ControlOff -> Flavor.act(this, action)
             UiAction.Share -> startActivity(Intent(this, ScreenActivity::class.java))
             UiAction.Clipboard -> startActivity(Intent(this, ClipActivity::class.java))
             UiAction.Pair -> IntentIntegrator(this).setPrompt("QR code affiché par Dockline sur le PC")

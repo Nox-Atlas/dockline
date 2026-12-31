@@ -66,10 +66,13 @@ data class UiState(
     val phone: Boolean = false,
     val notifications: Boolean = false,
     val battery: Boolean = false,
+    /** Null when this edition does not have the feature. */
+    val dimming: Boolean? = null,
+    val control: Boolean? = null,
     val crash: Boolean = false,
 )
 
-enum class UiAction { Phone, Notifications, Battery, Share, Clipboard, Pair, Forget, Details, Crash }
+enum class UiAction { Phone, Notifications, Battery, Share, Clipboard, Pair, Forget, Details, Crash, Dimming, ControlOn, ControlOff }
 
 private class Palette(
     val bg: Color, val card: Color, val ink: Color, val mute: Color, val line: Color,
@@ -200,7 +203,7 @@ private fun ColumnScope.Home(state: UiState, act: (UiAction) -> Unit) {
         Text(detail, style = style(13, FontWeight.Normal, colors.mute), textAlign = TextAlign.Center)
     }
     if (state.paired) {
-        Action("Partager l'écran", "Le voir depuis le PC", SCREEN_ICON) { act(UiAction.Share) }
+        Action("Partager l'écran", Flavor.SHARE_HINT, SCREEN_ICON) { act(UiAction.Share) }
         Action("Envoyer le presse-papiers", "Envoyer le texte copié au PC", CLIP_ICON) { act(UiAction.Clipboard) }
     }
     Action(if (state.paired) "Associer un autre PC" else "Associer un PC", "Scanner son QR code", QR_ICON) { act(UiAction.Pair) }
@@ -231,7 +234,12 @@ private fun ColumnScope.SettingsTab(state: UiState, act: (UiAction) -> Unit) {
     Group("Autorisations") {
         Setting("SMS, contacts, appels", "Messages, appels et caméra", state.phone) { act(UiAction.Phone) }
         Setting("Notifications", "Les voir sur le PC", state.notifications) { act(UiAction.Notifications) }
-        Setting("Batterie sans limite", "Batterie > Non restreinte", state.battery, "Ouvrir") { act(UiAction.Battery) }
+        Setting("Batterie sans limite", Flavor.BATTERY_HINT, state.battery, "Ouvrir") { act(UiAction.Battery) }
+    }
+    if (state.control != null) Group("Écran") {
+        Setting("Assombrir en partage", "Luminosité au minimum", state.dimming == true) { act(UiAction.Dimming) }
+        if (state.control) Setting("Contrôle depuis le PC", "Coupe-le avant ta banque", false, "Couper") { act(UiAction.ControlOff) }
+        else Setting("Contrôle depuis le PC", "Service d'accessibilité", false, "Activer") { act(UiAction.ControlOn) }
     }
     Group("Appareil") {
         if (state.paired) Setting("PC associé", "Oublier ce PC", false, "Oublier") { act(UiAction.Forget) }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_description">Permet au PC associé de toucher l\'écran et de saisir du texte pendant le partage. À couper quand tu n\'en as plus besoin ; certaines applis bancaires refusent les services d\'accessibilité.</string>
+</resources>
