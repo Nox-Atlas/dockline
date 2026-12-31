@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 (2026-12-31)
+
+- La luminosité du téléphone descend au minimum pendant le partage d'écran (autorisation à donner dans l'appli) et revient à la fin.
+
 ## 0.2.0 (2026-12-31)
 
 - Écran du téléphone sur le PC (H.264), par le réseau local ou le relais.

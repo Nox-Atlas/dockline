@@ -100,10 +100,14 @@ class ScreenService : Service() {
             instance?.let { it.handler.post { it.acked(sequence) } }
         }
 
+        fun dim(on: Boolean) {
+            instance?.let { it.handler.post { it.applyDim(on) } }
+        }
+
         fun report(state: String = if (sharing) "on" else "off") {
-            LinkService.broadcast(
-                JSONObject().put("t", "screen.state").put("state", state).put("control", ControlService.enabled)
-            )
+            val message = JSONObject().put("t", "screen.state").put("state", state).put("control", ControlService.enabled)
+            instance?.let { message.put("canDim", Dimmer.allowed(it)).put("dimmed", Dimmer.active(it)) }
+            LinkService.broadcast(message)
         }
     }
 
@@ -139,11 +143,20 @@ class ScreenService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == "light") {
+            dim(false)
+            return START_NOT_STICKY
+        }
+        val light = PendingIntent.getService(
+            this, 2, Intent(this, ScreenService::class.java).setAction("light"), PendingIntent.FLAG_IMMUTABLE
+        )
         startForeground(
             2, Notification.Builder(this, "screen")
                 .setSmallIcon(R.drawable.ic_dockline)
                 .setContentTitle("Écran partagé avec le PC")
+                .setContentText("Le bouton marche/arrêt coupe le partage et rétablit la luminosité.")
                 .addAction(Notification.Action.Builder(null, "Arrêter", stop).build())
+                .addAction(Notification.Action.Builder(null, "Rallumer l'écran", light).build())
                 .setOngoing(true)
                 .build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         )
@@ -177,6 +190,13 @@ class ScreenService : Service() {
         @Suppress("DEPRECATION")
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "dockline:screen").apply { acquire(3_600_000) }
+        Dimmer.dim(this)
+        report("on")
+    }
+
+    private fun applyDim(on: Boolean) {
+        if (display == null) return
+        if (on) Dimmer.dim(this) else Dimmer.restore(this)
         report("on")
     }
 
@@ -272,6 +292,7 @@ class ScreenService : Service() {
 
     override fun onDestroy() {
         instance = null
+        Dimmer.restore(this)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(rotation)
         handler.post {
             val old = encoder

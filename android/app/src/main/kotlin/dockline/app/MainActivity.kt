@@ -56,6 +56,10 @@ class MainActivity : Activity() {
                 .setOrientationLocked(false).initiateScan()
         }
         button("Partager l'écran avec le PC") { startActivity(Intent(this, ScreenActivity::class.java)) }
+        button("Écran assombri pendant le partage : autoriser") {
+            if (Dimmer.allowed(this)) toast("Déjà autorisé")
+            else startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+        }
         button("Contrôle depuis le PC : activer") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         button("Contrôle depuis le PC : couper") {
             toast(if (ControlService.disable()) "Contrôle coupé" else "Le contrôle était déjà coupé")

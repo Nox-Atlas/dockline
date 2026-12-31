@@ -234,7 +234,8 @@ sealed class MainForm : Form
                     if (m["ok"]!.GetValue<bool>()) { sentTo = Get(m, "address"); RefreshSoon(); }
                     else Balloon("SMS non envoyé", Get(m, "address"));
                     break;
-                case "screen.state": screen?.ShowState(Get(m, "state"), m["control"]?.GetValue<bool>() ?? false); break;
+                case "screen.state": screen?.ShowState(Get(m, "state"), m["control"]?.GetValue<bool>() ?? false,
+                        m["canDim"]?.GetValue<bool>(), m["dimmed"]?.GetValue<bool>() ?? false); break;
                 case "notif.status": notifWarning.Visible = !m["access"]!.GetValue<bool>(); break;
                 case "notif": AddNotification(m); break;
                 case "notif.removed": RemoveNotification(Get(m, "key")); break;

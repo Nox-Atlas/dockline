@@ -28,6 +28,7 @@ class Phone(private val context: Context) {
             "notif.list.get" -> NotifListener.sendActive(context)
             "screen.start" -> ScreenService.request(context, message.optInt("bitrate", 1_500_000))
             "screen.stop" -> ScreenService.stop(context)
+            "screen.dim" -> ScreenService.dim(message.getBoolean("on"))
             "screen.ack" -> ScreenService.ack(message.getInt("n"))
             "screen.touch" -> ControlService.touch(message)
             "screen.key" -> ControlService.key(message.getString("key"))

@@ -16,6 +16,8 @@ sealed class ScreenForm : Form
     private readonly Stopwatch press = new();
     private PointF? from;
     private bool control;
+    private bool dimmed;
+    private readonly Button dim = new() { Dock = DockStyle.Bottom, Height = 30, TabStop = false, Enabled = false, Text = "Assombrir le téléphone" };
 
     public ScreenForm(Action<JsonObject> send)
     {
@@ -36,6 +38,8 @@ sealed class ScreenForm : Form
         Controls.Add(picture);
         Controls.Add(info);
         Controls.Add(bar);
+        Controls.Add(dim);
+        dim.Click += (_, _) => { send(new JsonObject { ["t"] = "screen.dim", ["on"] = !dimmed }); ActiveControl = null; };
         info.Text = "Demande envoyée au téléphone…";
 
         picture.MouseDown += (_, e) =>
@@ -83,9 +87,13 @@ sealed class ScreenForm : Form
         try { frames.Add(frame); } catch (InvalidOperationException) { }
     }
 
-    public void ShowState(string state, bool allowed)
+    public void ShowState(string state, bool allowed, bool? canDim, bool isDimmed)
     {
         control = allowed;
+        dimmed = isDimmed;
+        dim.Enabled = state == "on" && canDim == true;
+        dim.Text = canDim == false ? "Assombrir : à autoriser dans l'appli du téléphone"
+            : isDimmed ? "Rallumer l'écran du téléphone" : "Assombrir le téléphone";
         info.Text = state switch
         {
             "asking" => "Accepte le partage sur le téléphone\n(notification Dockline).",

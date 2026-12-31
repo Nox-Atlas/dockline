@@ -116,6 +116,8 @@ class LinkService : Service() {
         }
         secret = key
         relayUrl = store.relay
+        // A share that was killed may have left the screen dark.
+        if (!ScreenService.sharing) Dimmer.restore(this)
         phone = Phone(this)
         instance = this
         val filter = IntentFilter().apply {
