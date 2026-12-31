@@ -1,0 +1,14 @@
+*.jks
+*.keystore
+keystore.properties
+local.properties
+.env
+*.pfx
+.gradle/
+.idea/
+build/
+bin/
+obj/
+out/
+*.apk
+*.exe
