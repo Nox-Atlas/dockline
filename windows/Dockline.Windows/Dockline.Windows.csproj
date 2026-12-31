@@ -3,7 +3,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>Assets/dockline.ico</ApplicationIcon>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
@@ -14,7 +16,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Dockline</AssemblyName>
-    <Version>0.2.1</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />
@@ -24,4 +26,17 @@
   <ItemGroup>
     <PackageReference Include="Vortice.MediaFoundation" Version="3.9.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Windows Forms is only there for the notification area icon. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <Using Include="System.IO" />
+    <Resource Include="Assets/*.ttf" />
+    <Resource Include="Assets/dockline.ico" />
+    <EmbeddedResource Include="Theme.xaml" LogicalName="Theme.xaml" />
+    <Page Remove="Theme.xaml" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(Preview)' == 'true'">
+    <DefineConstants>$(DefineConstants);PREVIEW</DefineConstants>
+  </PropertyGroup>
 </Project>

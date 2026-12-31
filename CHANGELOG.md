@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 (2026-12-31)
+
+- Nouvelle interface sur PC (WPF) et sur téléphone (Jetpack Compose), en clair et en sombre selon le système.
+- Recherche dans les conversations, pastilles des messages non lus, écran du téléphone intégré à la fenêtre.
+- Association et réglages conservés.
+
 ## 0.2.1 (2026-12-31)
 
 - La luminosité du téléphone descend au minimum pendant le partage d'écran (autorisation à donner dans l'appli) et revient à la fin.

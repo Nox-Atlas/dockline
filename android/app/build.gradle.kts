@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 val signing = System.getenv("DOCKLINE_KEYSTORE")
@@ -12,8 +13,8 @@ android {
         applicationId = "io.github.noxatlas.dockline"
         minSdk = 33
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.2.1"
+        versionCode = 6
+        versionName = "0.3.0"
     }
     if (signing != null) signingConfigs.create("release") {
         storeFile = file(signing)
@@ -27,6 +28,7 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose = true }
 }
 
 dependencies {
@@ -35,4 +37,8 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     // The scanner screen needs it and does not declare it.
     implementation("androidx.core:core:1.13.1")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
 }

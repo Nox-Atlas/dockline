@@ -91,7 +91,7 @@ class Phone(private val context: Context) {
         if (granted(Manifest.permission.READ_SMS)) {
             val seen = HashSet<Long>()
             context.contentResolver.query(
-                Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "address", "body", "date"), null, null, "date DESC"
+                Telephony.Sms.CONTENT_URI, arrayOf("thread_id", "address", "body", "date", "read", "type"), null, null, "date DESC"
             )?.use {
                 while (it.moveToNext() && seen.size < 100) {
                     val id = it.getLong(0)
@@ -100,6 +100,7 @@ class Phone(private val context: Context) {
                     list.put(
                         JSONObject().put("id", id).put("address", address).put("name", name(address))
                             .put("snippet", it.getString(2).orEmpty().take(120)).put("date", it.getLong(3))
+                            .put("unread", it.getInt(4) == 0 && it.getInt(5) == Telephony.Sms.MESSAGE_TYPE_INBOX)
                     )
                 }
             }

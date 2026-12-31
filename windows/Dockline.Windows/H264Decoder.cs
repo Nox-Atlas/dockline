@@ -1,9 +1,11 @@
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using Vortice.MediaFoundation;
 
 namespace Dockline;
+
+/// <summary>A decoded frame, 32 bits per pixel in B, G, R, X order.</summary>
+sealed record Picture(byte[] Pixels, int Width, int Height);
 
 /// <summary>Windows' own H.264 decoder (Media Foundation). Use from one thread at a time.</summary>
 sealed class H264Decoder : IDisposable
@@ -33,7 +35,7 @@ sealed class H264Decoder : IDisposable
     }
 
     /// <summary>Feeds one access unit and returns the newest picture it produced, if any.</summary>
-    public Bitmap? Decode(byte[] data, int offset)
+    public Picture? Decode(byte[] data, int offset)
     {
         var length = data.Length - offset;
         using var buffer = MediaFactory.MFCreateMemoryBuffer(length);
@@ -50,9 +52,9 @@ sealed class H264Decoder : IDisposable
         return Drain();
     }
 
-    private Bitmap? Drain()
+    private Picture? Drain()
     {
-        Bitmap? latest = null;
+        Picture? latest = null;
         while (true)
         {
             var info = transform.GetOutputStreamInfo(0);
@@ -65,8 +67,7 @@ sealed class H264Decoder : IDisposable
             if (result.Code == ResultCode.TransformNeedMoreInput.Code) return latest;
             if (result.Code == ResultCode.TransformStreamChange.Code) { ChooseOutput(); continue; }
             result.CheckError();
-            latest?.Dispose();
-            latest = ToBitmap(buffer);
+            latest = ToPicture(buffer);
         }
     }
 
@@ -92,35 +93,35 @@ sealed class H264Decoder : IDisposable
         }
     }
 
-    private unsafe Bitmap ToBitmap(IMFMediaBuffer buffer)
+    private unsafe Picture ToPicture(IMFMediaBuffer buffer)
     {
-        var bitmap = new Bitmap(width, height, PixelFormat.Format32bppRgb);
-        var target = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+        var pixels = new byte[width * height * 4];
         buffer.Lock(out var source, out _, out _);
         var luma = (byte*)source;
         var chroma = luma + stride * codedHeight;
         int w = width, pitch = stride;
-        var rows = (byte*)target.Scan0;
-        var targetStride = target.Stride;
-        Parallel.For(0, height, y =>
+        fixed (byte* first = pixels)
         {
-            var from = luma + y * pitch;
-            var uv = chroma + y / 2 * pitch;
-            var to = (int*)(rows + y * targetStride);
-            for (var x = 0; x < w; x++)
+            var rows = first;
+            Parallel.For(0, height, y =>
             {
-                var c = 298 * (from[x] - 16) + 128;
-                var u = uv[x & ~1] - 128;
-                var v = uv[x | 1] - 128;
-                var r = Math.Clamp((c + 409 * v) >> 8, 0, 255);
-                var g = Math.Clamp((c - 100 * u - 208 * v) >> 8, 0, 255);
-                var b = Math.Clamp((c + 516 * u) >> 8, 0, 255);
-                to[x] = unchecked((int)0xFF000000) | r << 16 | g << 8 | b;
-            }
-        });
+                var from = luma + y * pitch;
+                var uv = chroma + y / 2 * pitch;
+                var to = (int*)(rows + y * w * 4);
+                for (var x = 0; x < w; x++)
+                {
+                    var c = 298 * (from[x] - 16) + 128;
+                    var u = uv[x & ~1] - 128;
+                    var v = uv[x | 1] - 128;
+                    var r = Math.Clamp((c + 409 * v) >> 8, 0, 255);
+                    var g = Math.Clamp((c - 100 * u - 208 * v) >> 8, 0, 255);
+                    var b = Math.Clamp((c + 516 * u) >> 8, 0, 255);
+                    to[x] = unchecked((int)0xFF000000) | r << 16 | g << 8 | b;
+                }
+            });
+        }
         buffer.Unlock();
-        bitmap.UnlockBits(target);
-        return bitmap;
+        return new Picture(pixels, width, height);
     }
 
     public void Dispose() => transform.Dispose();

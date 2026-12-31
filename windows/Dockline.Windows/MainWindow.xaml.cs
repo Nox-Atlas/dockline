@@ -1,0 +1,503 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Dockline.Core;
+using QRCoder;
+using Forms = System.Windows.Forms;
+
+namespace Dockline;
+
+sealed record ThreadItem(long Id, string Address, string Name, string Snippet, long Date, bool Unread)
+{
+    public string Initials
+    {
+        get
+        {
+            var words = Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => char.IsLetter(w[0])).ToList();
+            if (words.Count == 0) return "#";
+            var first = words.Count > 1 ? $"{words[0][0]}{words[1][0]}" : words[0][..Math.Min(2, words[0].Length)];
+            return first.ToUpper(CultureInfo.CurrentCulture);
+        }
+    }
+    public string Preview => Snippet.ReplaceLineEndings(" ");
+    public string When => Date <= 0 ? "" : Short(DateTimeOffset.FromUnixTimeMilliseconds(Date).LocalDateTime);
+    public Visibility Dot => Unread ? Visibility.Visible : Visibility.Collapsed;
+
+    private static string Short(DateTime when) =>
+        when.Date == DateTime.Today ? when.ToString("HH:mm")
+        : when.Date == DateTime.Today.AddDays(-1) ? "Hier"
+        : when.ToString("dd/MM");
+}
+
+sealed record Bubble(string Body, string When, bool Me);
+
+sealed record NotifItem(string Key, string App, string Title, string Body, bool CanReply);
+
+partial class MainWindow : Window
+{
+    private const int WmClipboardUpdate = 0x031D;
+
+    [DllImport("user32.dll")]
+    private static extern bool AddClipboardFormatListener(IntPtr window);
+
+    private readonly Settings settings;
+    private readonly Link link;
+    private readonly CancellationTokenSource stop = new();
+    private readonly Forms.NotifyIcon tray = new() { Text = "Dockline" };
+    private readonly ScreenView screen;
+    private readonly List<ThreadItem> allThreads = [];
+    private readonly ObservableCollection<NotifItem> notifications = [];
+    private readonly Dictionary<long, long> seen = [];
+    private readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(3) };
+    private CallWindow? call;
+    private ThreadItem? current;
+    private string lastClip = "";
+    private string? sentTo;
+    private string? route;
+    private bool quitting;
+    private bool filling;
+
+    public MainWindow(Settings settings)
+    {
+        this.settings = settings;
+        InitializeComponent();
+        Theme.TitleBar(this);
+        Icon = BitmapFrame.Create(new Uri("pack://application:,,,/Dockline;component/Assets/dockline.ico"));
+
+        screen = new ScreenView(Send, () => route == "Wi-Fi" ? 6_000_000 : 1_500_000, () => link!.Connected);
+        ScreenHost.Content = screen;
+        Notifications.ItemsSource = notifications;
+
+        NavMessages.Checked += (_, _) => Page(MessagesPage);
+        NavNotifications.Checked += (_, _) => Page(NotificationsPage);
+        NavScreen.Checked += (_, _) => Page(ScreenHost);
+        NavSettings.Checked += (_, _) => Page(SettingsPage);
+        ClipButton.Click += (_, _) => { settings.SyncClipboard = !settings.SyncClipboard; settings.Save(); ShowClipState(); };
+        NewButton.Click += (_, _) => NewMessage();
+        SendButton.Click += (_, _) => SendSms();
+        Message.KeyDown += (_, e) => { if (e.Key == Key.Enter) SendSms(); };
+        ReplyButton.Click += (_, _) => SendReply();
+        Reply.KeyDown += (_, e) => { if (e.Key == Key.Enter) SendReply(); };
+        Search.TextChanged += (_, _) => ShowThreads();
+        Threads.SelectionChanged += (_, _) =>
+        {
+            if (filling || Threads.SelectedItem is not ThreadItem t) return;
+            Select(t);
+        };
+        PairButton.Click += (_, _) => ShowPairing(QrBox.Visibility != Visibility.Visible);
+        SaveButton.Click += (_, _) => SaveSettings();
+        Relay.Text = settings.Relay;
+        PhoneIp.Text = settings.PhoneIp;
+        ShowClipState();
+        toast.Tick += (_, _) => { toast.Stop(); Toast.Visibility = Visibility.Collapsed; };
+
+        using (var stream = Application.GetResourceStream(new Uri("pack://application:,,,/Dockline;component/Assets/dockline.ico")).Stream)
+            tray.Icon = new System.Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Ouvrir", null, (_, _) => Reveal());
+        menu.Items.Add("Quitter", null, (_, _) => { quitting = true; Close(); });
+        tray.ContextMenuStrip = menu;
+        tray.DoubleClick += (_, _) => Reveal();
+        tray.BalloonTipClicked += (_, _) => Reveal();
+
+        link = new Link(() => new LinkSettings(
+            Convert.FromBase64String(settings.Secret), settings.Relay,
+            new[] { settings.PhoneIp }.Concat(settings.KnownIps).ToList())
+        {
+            Neighbours = LocalNetwork.Neighbours()
+        });
+        link.Received += m => OnUi(() => OnMessage(m));
+        link.StateChanged += state => OnUi(() => ShowState(state));
+        link.Video += screen.Add;
+    }
+
+    public void Start()
+    {
+        settings.Save();
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(handle)!.AddHook((IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (message == WmClipboardUpdate) SendClipboard();
+            return IntPtr.Zero;
+        });
+        AddClipboardFormatListener(handle);
+        tray.Visible = true;
+        Show();
+        _ = Task.Run(() => link.RunAsync(stop.Token));
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!quitting)
+        {
+            e.Cancel = true;
+            screen.Stop();
+            ShowPairing(false);
+            Hide();
+            tray.ShowBalloonTip(3000, "Dockline", "Toujours actif près de l'horloge.", Forms.ToolTipIcon.Info);
+            return;
+        }
+        screen.Stop();
+        stop.Cancel();
+        tray.Visible = false;
+        base.OnClosing(e);
+        Application.Current.Shutdown();
+    }
+
+    private void OnUi(Action action) => Dispatcher.BeginInvoke(action);
+
+    private void Reveal()
+    {
+        Show();
+        WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void Page(UIElement page)
+    {
+        foreach (var each in new UIElement[] { MessagesPage, NotificationsPage, ScreenHost, SettingsPage })
+            each.Visibility = each == page ? Visibility.Visible : Visibility.Collapsed;
+        if (page != SettingsPage) ShowPairing(false);
+        if (page == ScreenHost) screen.Focus();
+    }
+
+    private void ShowState(string? state)
+    {
+        route = state;
+        var text = state == null ? "Recherche du téléphone…" : state == "Wi-Fi" ? "Connecté par le Wi-Fi" : "Connecté par le relais chiffré";
+        LinkLine.Opacity = state == null ? 0.3 : 1;
+        screen.Connection(state != null);
+        if (Status.Text == text) return;
+        Status.Text = text;
+        Settings.Log(text);
+        if (state == null) CloseCall();
+        else Refetch();
+    }
+
+    private void ShowClipState()
+    {
+        ClipState.Text = settings.SyncClipboard ? "Partagé" : "Coupé";
+        ClipState.Opacity = settings.SyncClipboard ? 1 : 0.6;
+    }
+
+    private void Note(string text)
+    {
+        ToastText.Text = text;
+        Toast.Visibility = Visibility.Visible;
+        toast.Stop();
+        toast.Start();
+    }
+
+    private void Send(JsonObject o) => _ = link.SendAsync(o);
+
+    private void RequestThreads() => Send(new JsonObject { ["t"] = "sms.list.get" });
+
+    private void Refetch()
+    {
+        RequestThreads();
+        Send(new JsonObject { ["t"] = "notif.list.get" });
+    }
+
+    // Leaves the phone time to store the message before reading it back.
+    private void RefreshSoon() => _ = Task.Delay(1500).ContinueWith(_ => OnUi(RequestThreads));
+
+    private static bool SameNumber(string a, string b)
+    {
+        static string Tail(string s)
+        {
+            var digits = new string(s.Where(char.IsDigit).ToArray());
+            return digits.Length > 9 ? digits[^9..] : digits;
+        }
+        return Tail(a).Length > 0 ? Tail(a) == Tail(b) : a == b;
+    }
+
+    private static string Get(JsonObject o, string name) => o[name]?.GetValue<string>() ?? "";
+
+    private static bool Flag(JsonObject o, string name) => o[name]?.GetValue<bool>() ?? false;
+
+    private void OnMessage(JsonObject m)
+    {
+        try
+        {
+            switch (Get(m, "t"))
+            {
+                case "hello": OnHello(m); break;
+                case "sms.threads": FillThreads(m["threads"]!.AsArray()); break;
+                case "sms.messages": FillConversation(m); break;
+                case "sms.new":
+                    Balloon(Get(m, "name"), Get(m, "body"));
+                    RefreshSoon();
+                    break;
+                case "sms.sent":
+                    if (Flag(m, "ok")) { sentTo = Get(m, "address"); RefreshSoon(); }
+                    else Note("SMS non envoyé : " + Get(m, "address"));
+                    break;
+                case "screen.state": screen.ShowState(Get(m, "state"), Flag(m, "control"), m["canDim"]?.GetValue<bool>(), Flag(m, "dimmed")); break;
+                case "notif.status": AccessWarning.Visibility = Flag(m, "access") ? Visibility.Collapsed : Visibility.Visible; break;
+                case "notif": AddNotification(m); break;
+                case "notif.removed": RemoveNotification(Get(m, "key")); break;
+                case "call": OnCall(Get(m, "state"), Get(m, "name").Length > 0 ? Get(m, "name") : Get(m, "number")); break;
+                case "clip": ReceiveClipboard(Get(m, "text")); break;
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or NullReferenceException or FormatException)
+        {
+            Settings.Log($"message ignoré : {e.GetType().Name}");
+        }
+    }
+
+    private void OnHello(JsonObject hello)
+    {
+        if (Get(hello, "name").Length > 0) PhoneName.Text = Get(hello, "name").StartsWith("SM-S93") ? "Galaxy S25" : Get(hello, "name");
+        var ips = hello["ips"]?.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        if (ips is not { Count: > 0 } || ips.SequenceEqual(settings.KnownIps)) return;
+        settings.KnownIps = ips;
+        settings.Save();
+    }
+
+    private void FillThreads(JsonArray list)
+    {
+        allThreads.Clear();
+        foreach (var n in list)
+        {
+            var o = n!.AsObject();
+            var id = o["id"]!.GetValue<long>();
+            var date = o["date"]?.GetValue<long>() ?? 0;
+            // The phone cannot be told that a message was read, so the PC remembers what was opened here.
+            var unread = Flag(o, "unread") && seen.GetValueOrDefault(id) < date;
+            allThreads.Add(new ThreadItem(id, Get(o, "address"), Get(o, "name"), Get(o, "snippet"), date, unread));
+        }
+        if (sentTo != null)
+        {
+            var sent = allThreads.FirstOrDefault(i => SameNumber(i.Address, sentTo));
+            if (sent != null)
+            {
+                sentTo = null;
+                Select(sent);
+            }
+        }
+        if (current != null) current = allThreads.FirstOrDefault(i => i.Id == current.Id) ?? current;
+        ShowThreads();
+        OpenThread();
+    }
+
+    private void ShowThreads()
+    {
+        var query = Search.Text.Trim();
+        var shown = allThreads.Where(t => query.Length == 0
+            || t.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
+            || t.Address.Contains(query)
+            || t.Snippet.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        filling = true;
+        Threads.ItemsSource = shown;
+        Threads.SelectedItem = shown.FirstOrDefault(t => t.Id == current?.Id);
+        filling = false;
+        var count = allThreads.Count(t => t.Unread);
+        MessagesCount.Text = count.ToString();
+        MessagesBadge.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void Select(ThreadItem t)
+    {
+        if (current?.Id != t.Id) Bubbles.ItemsSource = null;
+        current = t;
+        Header.Visibility = Visibility.Visible;
+        Number.Visibility = Visibility.Collapsed;
+        Number.Text = t.Address;
+        HeaderName.Text = t.Name;
+        HeaderNumber.Text = t.Name == t.Address ? "" : t.Address;
+        if (t.Unread)
+        {
+            seen[t.Id] = t.Date;
+            var at = allThreads.FindIndex(i => i.Id == t.Id);
+            if (at >= 0) allThreads[at] = current = t with { Unread = false };
+            Dispatcher.BeginInvoke(ShowThreads);
+        }
+        OpenThread();
+    }
+
+    private void OpenThread()
+    {
+        if (current != null) Send(new JsonObject { ["t"] = "sms.thread.get", ["id"] = current.Id });
+    }
+
+    private void FillConversation(JsonObject m)
+    {
+        if (current == null || current.Id != m["id"]!.GetValue<long>()) return;
+        var lines = m["messages"]!.AsArray().Select(n =>
+        {
+            var o = n!.AsObject();
+            var when = DateTimeOffset.FromUnixTimeMilliseconds(o["date"]!.GetValue<long>()).LocalDateTime;
+            return new Bubble(Get(o, "body"), when.Date == DateTime.Today ? when.ToString("HH:mm") : when.ToString("dd/MM HH:mm"), Flag(o, "me"));
+        }).ToList();
+        if (Bubbles.ItemsSource is List<Bubble> old && old.SequenceEqual(lines)) return;
+        Bubbles.ItemsSource = lines;
+        Scroller.UpdateLayout();
+        Scroller.ScrollToEnd();
+    }
+
+    private void NewMessage()
+    {
+        current = null;
+        Threads.SelectedItem = null;
+        Bubbles.ItemsSource = null;
+        Header.Visibility = Visibility.Collapsed;
+        Number.Visibility = Visibility.Visible;
+        Number.Clear();
+        Number.Focus();
+    }
+
+    private async void SendSms()
+    {
+        var address = Number.Text.Trim();
+        var body = Message.Text;
+        if (address.Length == 0 || body.Length == 0) return;
+        if (await link.SendAsync(new JsonObject { ["t"] = "sms.send", ["address"] = address, ["body"] = body })) Message.Clear();
+        else Note("SMS non envoyé : le téléphone n'est pas connecté.");
+    }
+
+    private void AddNotification(JsonObject m)
+    {
+        var item = new NotifItem(Get(m, "key"), Get(m, "app"), Get(m, "title"), Get(m, "text"), Flag(m, "canReply"));
+        RemoveNotification(item.Key);
+        notifications.Insert(0, item);
+        while (notifications.Count > 100) notifications.RemoveAt(100);
+        CountNotifications();
+        if (!Flag(m, "old")) Balloon($"{item.App} · {item.Title}", item.Body);
+    }
+
+    private void RemoveNotification(string key)
+    {
+        foreach (var old in notifications.Where(n => n.Key == key).ToList()) notifications.Remove(old);
+        CountNotifications();
+    }
+
+    private void CountNotifications()
+    {
+        NotificationsCount.Text = notifications.Count.ToString();
+        NotificationsBadge.Visibility = notifications.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoNotification.Visibility = notifications.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void SendReply()
+    {
+        if (Reply.Text.Length == 0) return;
+        if (Notifications.SelectedItem is not NotifItem n || !n.CanReply)
+        {
+            Note("Sélectionne une notification qui accepte une réponse.");
+            return;
+        }
+        if (await link.SendAsync(new JsonObject { ["t"] = "notif.reply", ["key"] = n.Key, ["text"] = Reply.Text })) Reply.Clear();
+    }
+
+    private void OnCall(string state, string caller)
+    {
+        if (state == "idle")
+        {
+            CloseCall();
+            return;
+        }
+        call ??= new CallWindow(() => Send(new JsonObject { ["t"] = "call.answer" }), () => Send(new JsonObject { ["t"] = "call.hangup" }));
+        call.Update(state, caller);
+        if (!call.IsVisible) call.Show();
+    }
+
+    private void CloseCall()
+    {
+        call?.Close();
+        call = null;
+    }
+
+    private void SendClipboard()
+    {
+        if (!settings.SyncClipboard || !link.Connected) return;
+        try
+        {
+            var data = Clipboard.GetDataObject();
+            // Password managers set this format to keep secrets out of clipboard tools.
+            if (data == null || data.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")) return;
+            if (!Clipboard.ContainsText()) return;
+            var text = Clipboard.GetText();
+            if (text.Length == 0 || text.Length > 200_000 || text == lastClip) return;
+            lastClip = text;
+            Send(new JsonObject { ["t"] = "clip", ["text"] = text });
+        }
+        catch (ExternalException) { }
+    }
+
+    private void ReceiveClipboard(string text)
+    {
+        if (!settings.SyncClipboard || text.Length == 0) return;
+        lastClip = text;
+        try { Clipboard.SetText(text); }
+        catch (ExternalException) { return; }
+        Balloon("Presse-papiers", "Texte reçu du téléphone.");
+    }
+
+    private void Balloon(string title, string body)
+    {
+        title = title.Length > 60 ? title[..60] : title;
+        body = body.Length > 200 ? body[..200] : body.Length == 0 ? " " : body;
+        tray.ShowBalloonTip(5000, title.Length == 0 ? "Dockline" : title, body, Forms.ToolTipIcon.None);
+    }
+
+    private void ShowPairing(bool show)
+    {
+        if (show)
+        {
+            using var data = new QRCodeGenerator().CreateQrCode(settings.PairingCode(), QRCodeGenerator.ECCLevel.M);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.StreamSource = new MemoryStream(new PngByteQRCode(data).GetGraphic(8));
+            image.EndInit();
+            Qr.Source = image;
+        }
+        QrBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        PairButton.Content = show ? "Masquer le QR code" : "Afficher le QR code";
+    }
+
+    private void SaveSettings()
+    {
+        var url = Relay.Text.Trim().TrimEnd('/');
+        if (url.Length > 0 && !url.StartsWith("https://"))
+        {
+            Note("L'adresse du relais doit commencer par https://");
+            return;
+        }
+        settings.Relay = url;
+        settings.PhoneIp = PhoneIp.Text.Trim();
+        settings.Save();
+        ShowPairing(false);
+        link.Reconnect();
+        Note("Réglages enregistrés");
+    }
+
+#if PREVIEW
+    public void Demo(string page)
+    {
+        ShowState("Wi-Fi");
+        PhoneName.Text = "Galaxy S25";
+        var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        JsonObject Row(long id, string name, string snippet, long date, bool unread) => new()
+        { ["id"] = id, ["address"] = "+212 6 00 00 00 0" + id, ["name"] = name, ["snippet"] = snippet, ["date"] = date, ["unread"] = unread };
+        FillThreads(new JsonArray(Row(1, "Salma", "Parfait, à ce soir !", now, false), Row(2, "Yassine", "Tu peux m'envoyer le fichier ?", now - 5_000_000, true),
+            Row(3, "Livraison", "Votre colis arrive demain.", now - 90_000_000, true), Row(4, "Maman", "Appelle-moi quand tu peux", now - 200_000_000, false)));
+        Select(allThreads[0]);
+        JsonObject Line(string body, long date, bool me) => new() { ["body"] = body, ["date"] = date, ["me"] = me };
+        FillConversation(new JsonObject { ["id"] = 1L, ["messages"] = new JsonArray(Line("On se retrouve à quelle heure ?", now - 600_000, false),
+            Line("19h devant le cinéma, ça te va ?", now - 300_000, true), Line("Parfait, à ce soir !", now, false)) });
+        AddNotification(new JsonObject { ["key"] = "a", ["app"] = "WhatsApp", ["title"] = "Karim", ["text"] = "On confirme pour samedi ?", ["canReply"] = true, ["old"] = true });
+        AddNotification(new JsonObject { ["key"] = "b", ["app"] = "Agenda", ["title"] = "Réunion", ["text"] = "Dans 10 minutes", ["old"] = true });
+        if (page == "notifications") NavNotifications.IsChecked = true;
+        if (page == "screen") { NavScreen.IsChecked = true; screen.Demo(); }
+        if (page == "settings") { NavSettings.IsChecked = true; ShowPairing(true); }
+    }
+#endif
+}

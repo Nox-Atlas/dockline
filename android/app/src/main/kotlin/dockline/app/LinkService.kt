@@ -55,6 +55,9 @@ class LinkService : Service() {
 
         val connected get() = instance?.sessions?.isNotEmpty() == true
 
+        /** True when every session goes through the relay rather than the local network. */
+        val relayed get() = instance?.let { s -> s.sessions.isNotEmpty() && s.sessions.all { it in s.remote } } == true
+
         fun broadcast(message: JSONObject) {
             instance?.send(message)
         }
@@ -74,6 +77,7 @@ class LinkService : Service() {
     }
 
     private val sessions = CopyOnWriteArrayList<SecureChannel>()
+    private val remote = CopyOnWriteArrayList<SecureChannel>()
     private val sender = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     private val pending = Semaphore(4)
@@ -208,6 +212,7 @@ class LinkService : Service() {
             settled = true
             onSettled()
             channel.send(hello().toString())
+            if (transport is RelayTransport) remote.add(channel)
             sessions.add(channel)
             while (!stopped) {
                 val message = JSONObject(channel.receive())
@@ -217,6 +222,7 @@ class LinkService : Service() {
         } finally {
             if (!settled) onSettled()
             sessions.remove(channel)
+            remote.remove(channel)
             runCatching { channel.close() }
             // Nobody left to watch: stop capturing the screen.
             if (settled && !stopped) retry.postDelayed({ if (sessions.isEmpty()) ScreenService.stop(this) }, 8_000)
