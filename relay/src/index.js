@@ -27,22 +27,23 @@ export class Room extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [role]);
     const peers = this.ctx.getWebSockets(peerRole);
-    if (replaced.length) this.notify(peers, "peer-left");
+    if (replaced.length) this.forward(peers, "peer-left");
     if (peers.length) {
-      this.notify(peers, "peer-joined");
-      this.notify([server], "peer-joined");
+      this.forward(peers, "peer-joined");
+      this.forward([server], "peer-joined");
     }
     return new Response(null, { status: 101, webSocket: client });
   }
 
   webSocketMessage(ws, message) {
     if (typeof message === "string" || ws.deserializeAttachment()?.dropped) return;
-    for (const peer of this.ctx.getWebSockets(this.peerOf(ws))) peer.send(message);
+    // Replaced sockets stay listed until their close completes, which a phone that lost its network never does.
+    this.forward(this.ctx.getWebSockets(this.peerOf(ws)), message);
   }
 
   webSocketClose(ws) {
     if (ws.deserializeAttachment()?.dropped) return;
-    this.notify(this.ctx.getWebSockets(this.peerOf(ws)), "peer-left");
+    this.forward(this.ctx.getWebSockets(this.peerOf(ws)), "peer-left");
     try { ws.close(1000); } catch {}
   }
 
@@ -59,7 +60,7 @@ export class Room extends DurableObject {
     try { ws.close(4000, "replaced"); } catch {}
   }
 
-  notify(sockets, text) {
-    for (const s of sockets) if (!s.deserializeAttachment()?.dropped) try { s.send(text); } catch {}
+  forward(sockets, data) {
+    for (const s of sockets) if (!s.deserializeAttachment()?.dropped) try { s.send(data); } catch {}
   }
 }
