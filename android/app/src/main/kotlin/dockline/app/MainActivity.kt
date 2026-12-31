@@ -55,6 +55,11 @@ class MainActivity : Activity() {
             IntentIntegrator(this).setPrompt("QR code affiché par Dockline sur le PC").setBeepEnabled(false)
                 .setOrientationLocked(false).initiateScan()
         }
+        button("Partager l'écran avec le PC") { startActivity(Intent(this, ScreenActivity::class.java)) }
+        button("Contrôle depuis le PC : activer") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        button("Contrôle depuis le PC : couper") {
+            toast(if (ControlService.disable()) "Contrôle coupé" else "Le contrôle était déjà coupé")
+        }
         button("Fiche de l'appli (paramètres restreints)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }

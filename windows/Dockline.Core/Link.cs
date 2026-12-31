@@ -16,6 +16,8 @@ public sealed class Link(Func<LinkSettings?> settings)
 
     public event Action<JsonObject>? Received;
     public event Action<string?>? StateChanged;
+    /// <summary>A binary video frame: 0, flags, sequence number on 4 bytes, then H.264 data.</summary>
+    public event Action<byte[]>? Video;
 
     public bool Connected => channel != null;
 
@@ -140,8 +142,9 @@ public sealed class Link(Func<LinkSettings?> settings)
             {
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 idle.CancelAfter(75000);
-                var message = JsonNode.Parse(await opened.ReceiveAsync(idle.Token))!.AsObject();
-                Received?.Invoke(message);
+                var data = await opened.ReceiveBytesAsync(idle.Token);
+                if (data.Length > 6 && data[0] == 0) Video?.Invoke(data);
+                else Received?.Invoke(JsonNode.Parse(System.Text.Encoding.UTF8.GetString(data))!.AsObject());
             }
         }
         finally

@@ -54,9 +54,10 @@ class SecureChannel(private val transport: Transport, private val secret: ByteAr
         receiveKey = if (isPc) toPc else toPhone
     }
 
+    fun send(json: String) = send(json.toByteArray())
+
     @Synchronized
-    fun send(json: String) {
-        val data = json.toByteArray()
+    fun send(data: ByteArray) {
         require(data.size <= MAX_FRAME - 16) { "message too large" }
         transport.write(Crypto.gcm(Cipher.ENCRYPT_MODE, sendKey, sent++, data))
     }

@@ -41,7 +41,9 @@ public sealed class SecureChannel(ITransport transport, byte[] secret, bool isPc
         finally { sending.Release(); }
     }
 
-    public async Task<string> ReceiveAsync(CancellationToken ct)
+    public async Task<string> ReceiveAsync(CancellationToken ct) => Encoding.UTF8.GetString(await ReceiveBytesAsync(ct));
+
+    public async Task<byte[]> ReceiveBytesAsync(CancellationToken ct)
     {
         var frame = await transport.ReadAsync(ct);
         if (frame.Length < 16) throw new IOException("frame rejected");
@@ -53,7 +55,7 @@ public sealed class SecureChannel(ITransport transport, byte[] secret, bool isPc
         }
         catch (CryptographicException e) { throw new IOException("frame rejected", e); }
         received++;
-        return Encoding.UTF8.GetString(plain);
+        return plain;
     }
 
     private static byte[] Nonce(ulong counter)

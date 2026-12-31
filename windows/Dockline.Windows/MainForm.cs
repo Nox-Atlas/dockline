@@ -34,6 +34,8 @@ sealed class MainForm : Form
     private readonly TextBox reply = new() { Dock = DockStyle.Fill, PlaceholderText = "Répondre à la notification sélectionnée" };
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill };
     private CallForm? call;
+    private ScreenForm? screen;
+    private string? route;
     private string lastClip = "";
     private bool quitting;
     private bool filling;
@@ -53,6 +55,7 @@ sealed class MainForm : Form
         var menu = new MenuStrip();
         menu.Items.Add("Associer le téléphone", null, (_, _) => Pair());
         menu.Items.Add("Nouveau SMS", null, (_, _) => NewMessage());
+        menu.Items.Add("Écran", null, (_, _) => ShowScreen());
         menu.Items.Add("Actualiser", null, (_, _) => Refetch());
         menu.Items.Add("Réglages", null, (_, _) => EditSettings());
         var clip = new ToolStripMenuItem("Presse-papiers partagé") { CheckOnClick = true, Checked = settings.SyncClipboard };
@@ -105,6 +108,7 @@ sealed class MainForm : Form
         });
         link.Received += m => OnUi(() => OnMessage(m));
         link.StateChanged += state => OnUi(() => ShowState(state));
+        link.Video += frame => screen?.Add(frame);
     }
 
     private static Panel SendBar(TextBox box, string label, Action send)
@@ -165,6 +169,8 @@ sealed class MainForm : Form
 
     private void ShowState(string? state)
     {
+        route = state;
+        if (state != null && screen is { IsDisposed: false }) StartScreen();
         var text = state == null ? "Recherche du téléphone…" : $"Connecté ({state})";
         if (status.Text == text) return;
         status.Text = text;
@@ -174,6 +180,19 @@ sealed class MainForm : Form
     }
 
     private void Send(JsonObject o) => _ = link.SendAsync(o);
+
+    private void ShowScreen()
+    {
+        if (screen is { IsDisposed: false }) { screen.Activate(); return; }
+        if (!link.Connected) { Balloon("Dockline", "Le téléphone n'est pas connecté."); return; }
+        screen = new ScreenForm(Send);
+        screen.FormClosed += (_, _) => { Send(new JsonObject { ["t"] = "screen.stop" }); screen = null; };
+        screen.Show();
+        StartScreen();
+    }
+
+    private void StartScreen() =>
+        Send(new JsonObject { ["t"] = "screen.start", ["bitrate"] = route == "Wi-Fi" ? 6_000_000 : 1_500_000 });
 
     private void RequestThreads() => Send(new JsonObject { ["t"] = "sms.list.get" });
 
@@ -215,6 +234,7 @@ sealed class MainForm : Form
                     if (m["ok"]!.GetValue<bool>()) { sentTo = Get(m, "address"); RefreshSoon(); }
                     else Balloon("SMS non envoyé", Get(m, "address"));
                     break;
+                case "screen.state": screen?.ShowState(Get(m, "state"), m["control"]?.GetValue<bool>() ?? false); break;
                 case "notif.status": notifWarning.Visible = !m["access"]!.GetValue<bool>(); break;
                 case "notif": AddNotification(m); break;
                 case "notif.removed": RemoveNotification(Get(m, "key")); break;

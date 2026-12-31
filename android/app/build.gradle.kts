@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.noxatlas.dockline"
         minSdk = 33
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.3"
+        versionCode = 4
+        versionName = "0.2.0"
     }
     if (signing != null) signingConfigs.create("release") {
         storeFile = file(signing)

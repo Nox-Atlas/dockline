@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 (2026-12-31)
+
+- Écran du téléphone sur le PC (H.264), par le réseau local ou le relais.
+- Contrôle à la souris et au clavier, par un service d'accessibilité désactivé par défaut.
+
 ## 0.1.3 (2026-12-31)
 
 - Un SMS envoyé depuis le PC apparaît dans la conversation.
