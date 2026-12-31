@@ -12,7 +12,10 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.provider.CallLog
 import android.telecom.TelecomManager
@@ -58,10 +61,24 @@ object Remote {
         val ok = clean.length >= 2 && number.none { it == '*' || it == '#' } &&
             context.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
             runCatching {
-                context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", clean, null), null)
+                val extras = Bundle().apply {
+                    putBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, !headset(context))
+                }
+                context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", clean, null), extras)
             }.isSuccess
         LinkService.broadcast(JSONObject().put("t", "call.dialed").put("ok", ok).put("number", number))
     }
+
+    /** Whether something worn or plugged in can take the call's sound, a linked PC or car included. */
+    private fun headset(context: Context) = context.getSystemService(AudioManager::class.java)
+        .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        .any {
+            it.type in setOf(
+                AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+                AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID
+            )
+        }
 
     fun apps(context: Context) {
         val manager = context.packageManager

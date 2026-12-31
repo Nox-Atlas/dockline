@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Appel lancé depuis le PC : haut-parleur activé si aucun écouteur ni casque n'est connecté au téléphone. Appel décroché depuis le PC : inchangé. L'application Windows reste en 0.4.1.
+
 ## 0.4.1 (2026-12-31)
 
 - PC : bouton « Appeler via Mobile connecté » dans l'onglet Appels, pour parler depuis le PC. L'application Android reste en 0.4.0.
