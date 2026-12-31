@@ -69,7 +69,7 @@ class MainActivity : Activity() {
                 Store(this@MainActivity).secret == null -> "Aucun PC associé"
                 LinkService.connected -> "Connecté au PC"
                 else -> "Associé, en attente du PC"
-            }
+            } + "\nAdresse Wi-Fi du téléphone : " + lanAddresses().joinToString().ifEmpty { "aucune" }
             handler.postDelayed(this, 1000)
         }
     }

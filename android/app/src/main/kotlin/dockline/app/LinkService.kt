@@ -43,6 +43,12 @@ import kotlin.concurrent.thread
 
 const val LAN_PORT = 47800
 
+fun lanAddresses(): List<String> = NetworkInterface.getNetworkInterfaces().toList()
+    .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
+    .flatMap { it.inetAddresses.toList() }
+    .filter { it is Inet4Address && it.isSiteLocalAddress }
+    .mapNotNull { it.hostAddress }
+
 class LinkService : Service() {
     companion object {
         @Volatile private var instance: LinkService? = null
@@ -208,12 +214,7 @@ class LinkService : Service() {
     }
 
     private fun hello(): JSONObject {
-        val ips = JSONArray()
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
-            .flatMap { it.inetAddresses.toList() }
-            .filter { it is Inet4Address && it.isSiteLocalAddress }
-            .forEach { ips.put(it.hostAddress) }
+        val ips = JSONArray(lanAddresses())
         return JSONObject().put("t", "hello").put("name", Build.MODEL).put("ips", ips).put("port", LAN_PORT)
     }
 
