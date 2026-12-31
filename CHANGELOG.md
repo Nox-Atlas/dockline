@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-31)
+
+- Un SMS envoyé depuis le PC apparaît dans la conversation.
+- Les notifications déjà affichées sur le téléphone sont reprises à la connexion.
+- Le PC signale quand l'accès aux notifications n'est pas accordé.
+
 ## 0.1.2 (2026-12-31), PC seulement
 
 - Le PC trouve le téléphone seul sur le réseau local.

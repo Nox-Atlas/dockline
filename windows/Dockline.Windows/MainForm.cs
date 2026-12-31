@@ -37,6 +37,12 @@ sealed class MainForm : Form
     private string lastClip = "";
     private bool quitting;
     private bool filling;
+    private string? sentTo;
+    private readonly Label notifWarning = new()
+    {
+        Dock = DockStyle.Top, Height = 44, Visible = false, ForeColor = Color.Firebrick, TextAlign = ContentAlignment.MiddleLeft,
+        Text = "Le téléphone n'autorise pas Dockline à lire les notifications : bouton « 2. Accès aux notifications » dans l'appli."
+    };
 
     public MainForm()
     {
@@ -47,7 +53,7 @@ sealed class MainForm : Form
         var menu = new MenuStrip();
         menu.Items.Add("Associer le téléphone", null, (_, _) => Pair());
         menu.Items.Add("Nouveau SMS", null, (_, _) => NewMessage());
-        menu.Items.Add("Actualiser", null, (_, _) => RequestThreads());
+        menu.Items.Add("Actualiser", null, (_, _) => Refetch());
         menu.Items.Add("Réglages", null, (_, _) => EditSettings());
         var clip = new ToolStripMenuItem("Presse-papiers partagé") { CheckOnClick = true, Checked = settings.SyncClipboard };
         clip.CheckedChanged += (_, _) => { settings.SyncClipboard = clip.Checked; settings.Save(); };
@@ -65,6 +71,7 @@ sealed class MainForm : Form
         var notifs = new TabPage("Notifications");
         notifs.Controls.Add(notifications);
         notifs.Controls.Add(SendBar(reply, "Répondre", Reply));
+        notifs.Controls.Add(notifWarning);
         tabs.TabPages.Add(sms);
         tabs.TabPages.Add(notifs);
 
@@ -75,7 +82,13 @@ sealed class MainForm : Form
         Controls.Add(menu);
         MainMenuStrip = menu;
         Load += (_, _) => split.SplitterDistance = 280;
-        threads.SelectedIndexChanged += (_, _) => OpenThread();
+        threads.SelectedIndexChanged += (_, _) =>
+        {
+            if (filling || threads.SelectedItem is not ThreadItem t) return;
+            number.Text = t.Address;
+            conversation.Clear();
+            OpenThread();
+        };
 
         var trayMenu = new ContextMenuStrip();
         trayMenu.Items.Add("Ouvrir", null, (_, _) => Reveal());
@@ -157,12 +170,31 @@ sealed class MainForm : Form
         status.Text = text;
         Settings.Log(text);
         if (state == null) { call?.Close(); call = null; }
-        else RequestThreads();
+        else Refetch();
     }
 
     private void Send(JsonObject o) => _ = link.SendAsync(o);
 
     private void RequestThreads() => Send(new JsonObject { ["t"] = "sms.list.get" });
+
+    private void Refetch()
+    {
+        RequestThreads();
+        Send(new JsonObject { ["t"] = "notif.list.get" });
+    }
+
+    // Leaves the phone time to store the message before reading it back.
+    private void RefreshSoon() => _ = Task.Delay(1500).ContinueWith(_ => OnUi(RequestThreads));
+
+    private static bool SameNumber(string a, string b)
+    {
+        static string Tail(string s)
+        {
+            var digits = new string(s.Where(char.IsDigit).ToArray());
+            return digits.Length > 9 ? digits[^9..] : digits;
+        }
+        return Tail(a).Length > 0 ? Tail(a) == Tail(b) : a == b;
+    }
 
     private static string Get(JsonObject o, string name) => o[name]?.GetValue<string>() ?? "";
 
@@ -177,14 +209,13 @@ sealed class MainForm : Form
                 case "sms.messages": FillConversation(m); break;
                 case "sms.new":
                     Balloon(Get(m, "name"), Get(m, "body"));
-                    RequestThreads();
-                    // Leaves the phone time to store the message before reading it back.
-                    _ = Task.Delay(1500).ContinueWith(_ => OnUi(OpenThread));
+                    RefreshSoon();
                     break;
                 case "sms.sent":
-                    if (m["ok"]!.GetValue<bool>()) { RequestThreads(); OpenThread(); }
+                    if (m["ok"]!.GetValue<bool>()) { sentTo = Get(m, "address"); RefreshSoon(); }
                     else Balloon("SMS non envoyé", Get(m, "address"));
                     break;
+                case "notif.status": notifWarning.Visible = !m["access"]!.GetValue<bool>(); break;
                 case "notif": AddNotification(m); break;
                 case "notif.removed": RemoveNotification(Get(m, "key")); break;
                 case "call": OnCall(Get(m, "state"), Get(m, "name").Length > 0 ? Get(m, "name") : Get(m, "number")); break;
@@ -218,14 +249,24 @@ sealed class MainForm : Form
             threads.Items.Add(item);
             if (item.Id == selected) threads.SelectedItem = item;
         }
+        if (sentTo != null)
+        {
+            var sent = threads.Items.OfType<ThreadItem>().FirstOrDefault(i => SameNumber(i.Address, sentTo));
+            if (sent != null)
+            {
+                threads.SelectedItem = sent;
+                number.Text = sent.Address;
+                sentTo = null;
+            }
+        }
         threads.EndUpdate();
         filling = false;
+        OpenThread();
     }
 
     private void OpenThread()
     {
-        if (filling || threads.SelectedItem is not ThreadItem t) return;
-        number.Text = t.Address;
+        if (threads.SelectedItem is not ThreadItem t) return;
         Send(new JsonObject { ["t"] = "sms.thread.get", ["id"] = t.Id });
     }
 
@@ -268,7 +309,7 @@ sealed class MainForm : Form
         RemoveNotification(item.Key);
         notifications.Items.Insert(0, item);
         while (notifications.Items.Count > 100) notifications.Items.RemoveAt(100);
-        Balloon($"{item.App} · {item.Title}", item.Body);
+        if (!(m["old"]?.GetValue<bool>() ?? false)) Balloon($"{item.App} · {item.Title}", item.Body);
     }
 
     private void RemoveNotification(string key)

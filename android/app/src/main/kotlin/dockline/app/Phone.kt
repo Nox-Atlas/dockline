@@ -25,6 +25,7 @@ class Phone(private val context: Context) {
         when (message.optString("t")) {
             "ping" -> LinkService.broadcast(JSONObject().put("t", "pong"))
             "sms.list.get" -> threads()
+            "notif.list.get" -> NotifListener.sendActive(context)
             "sms.thread.get" -> messages(message.getLong("id"))
             "sms.send" -> send(message.getString("address"), message.getString("body"))
             "notif.reply" -> NotifListener.reply(context, message.getString("key"), message.getString("text"))
