@@ -54,7 +54,7 @@ public sealed class RelayTransport : ITransport
     public static async Task<RelayTransport> ConnectAsync(string baseUrl, byte[] secret, CancellationToken ct)
     {
         var relay = new RelayTransport();
-        var uri = new Uri($"{baseUrl.TrimEnd('/').Replace("https://", "wss://")}/room/{Crypto.RoomId(secret)}?role=pc");
+        var uri = new Uri($"{baseUrl.TrimEnd('/').Replace("https://", "wss://").Replace("http://", "ws://")}/room/{Crypto.RoomId(secret)}?role=pc");
         relay.socket.Options.SetRequestHeader("Authorization", "Bearer " + Crypto.RelayToken(secret));
         relay.socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
         try
