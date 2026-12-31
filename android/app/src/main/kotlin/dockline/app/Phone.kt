@@ -60,8 +60,7 @@ class Phone(private val context: Context) {
                 }
                 @Suppress("DEPRECATION")
                 val number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
-                // With READ_CALL_LOG Android sends this broadcast twice; only one carries the number.
-                if (number == null && state == "ringing" && granted(Manifest.permission.READ_CALL_LOG)) return
+                // With READ_CALL_LOG Android sends this broadcast twice; the PC keeps the one that carries the number.
                 LinkService.broadcast(
                     JSONObject().put("t", "call").put("state", state)
                         .put("number", number.orEmpty()).put("name", number?.let(::name).orEmpty())
