@@ -12,3 +12,5 @@ obj/
 out/
 *.apk
 *.exe
+node_modules/
+.wrangler/
