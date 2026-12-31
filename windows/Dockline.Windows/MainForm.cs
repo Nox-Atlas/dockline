@@ -25,7 +25,7 @@ sealed class MainForm : Form
     private readonly Link link;
     private readonly CancellationTokenSource stop = new();
     private readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "Dockline", Visible = true };
-    private readonly ToolStripStatusLabel status = new("Non connecté");
+    private readonly ToolStripStatusLabel status = new("Recherche du téléphone…");
     private readonly ListBox threads = new() { Dock = DockStyle.Fill, IntegralHeight = false };
     private readonly ListBox notifications = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
     private readonly TextBox conversation = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window };
@@ -86,7 +86,10 @@ sealed class MainForm : Form
 
         link = new Link(() => new LinkSettings(
             Convert.FromBase64String(settings.Secret), settings.Relay,
-            new[] { settings.PhoneIp }.Concat(settings.KnownIps).ToList()));
+            new[] { settings.PhoneIp }.Concat(settings.KnownIps).ToList())
+        {
+            Neighbours = LocalNetwork.Neighbours()
+        });
         link.Received += m => OnUi(() => OnMessage(m));
         link.StateChanged += state => OnUi(() => ShowState(state));
     }
@@ -149,7 +152,7 @@ sealed class MainForm : Form
 
     private void ShowState(string? state)
     {
-        var text = state == null ? "Non connecté" : $"Connecté ({state})";
+        var text = state == null ? "Recherche du téléphone…" : $"Connecté ({state})";
         if (status.Text == text) return;
         status.Text = text;
         Settings.Log(text);

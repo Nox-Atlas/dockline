@@ -2,7 +2,11 @@ using System.Text.Json.Nodes;
 
 namespace Dockline.Core;
 
-public sealed record LinkSettings(byte[] Secret, string Relay, IReadOnlyList<string> PhoneHosts, int Port = 47800);
+public sealed record LinkSettings(byte[] Secret, string Relay, IReadOnlyList<string> PhoneHosts, int Port = 47800)
+{
+    /// <summary>Addresses to probe when none of the known ones answers.</summary>
+    public IReadOnlyList<string> Neighbours { get; init; } = [];
+}
 
 /// <summary>Keeps one authenticated session with the phone, on the local network when possible, else through the relay.</summary>
 public sealed class Link(Func<LinkSettings?> settings)
@@ -85,9 +89,29 @@ public sealed class Link(Func<LinkSettings?> settings)
         return null;
     }
 
+    private static async Task<List<string>> ScanAsync(IReadOnlyList<string> hosts, int port, CancellationToken ct)
+    {
+        var probes = hosts.Select(async host =>
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(1500);
+                using var client = new System.Net.Sockets.TcpClient();
+                await client.ConnectAsync(host, port, timeout.Token);
+                return host;
+            }
+            catch (Exception) { return null; }
+        });
+        var found = (await Task.WhenAll(probes)).OfType<string>().ToList();
+        ct.ThrowIfCancellationRequested();
+        return found;
+    }
+
     private async Task SessionAsync(LinkSettings s, CancellationToken ct)
     {
-        var local = await TryLanAsync(s, s.PhoneHosts, s.Port, ct);
+        var local = await TryLanAsync(s, s.PhoneHosts, s.Port, ct)
+            ?? await TryLanAsync(s, await ScanAsync(s.Neighbours, s.Port, ct), s.Port, ct);
         var viaLan = local != null;
         if (local == null)
         {

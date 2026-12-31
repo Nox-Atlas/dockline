@@ -37,6 +37,30 @@ public class LinkTests
     }
 
     [Fact]
+    public async Task FindsThePhoneAmongNeighbours()
+    {
+        var secret = new byte[32];
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var stop = new CancellationTokenSource(20000);
+        var link = new Link(() => new LinkSettings(secret, "", [], port) { Neighbours = ["127.0.0.2", "127.0.0.1"] });
+        var run = link.RunAsync(stop.Token);
+
+        // The first connection is the probe, the second the session.
+        using (await listener.AcceptTcpClientAsync(stop.Token)) { }
+        using var client = await listener.AcceptTcpClientAsync(stop.Token);
+        using var phone = new SecureChannel(new StreamTransport(client.GetStream()), secret, false);
+        await phone.HandshakeAsync(stop.Token);
+        Assert.Contains("hello", await phone.ReceiveAsync(stop.Token));
+        await phone.SendAsync("""{"t":"hello","ips":[]}""", stop.Token);
+        while (!link.Connected) await Task.Delay(20, stop.Token);
+
+        stop.Cancel();
+        await run;
+    }
+
+    [Fact]
     public async Task GoesThroughARealRelay()
     {
         var url = Environment.GetEnvironmentVariable("DOCKLINE_RELAY");
