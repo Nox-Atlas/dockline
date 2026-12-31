@@ -1,5 +1,6 @@
 package dockline.app
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -18,7 +20,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import android.provider.CallLog
-import android.provider.Telephony
 import android.telephony.TelephonyManager
 import dockline.core.Crypto
 import dockline.core.MAX_FRAME
@@ -97,8 +98,10 @@ class LinkService : Service() {
     private var network: Network? = null
     private val retry = android.os.Handler(android.os.Looper.getMainLooper())
     private val changes = android.os.Handler(android.os.Looper.getMainLooper())
-    private val smsChanges = Changes(changes, "sms.changed")
+    private val smsChanges = Changes(changes, "sms.changed") { worker.execute { runCatching { phone.newSms() } } }
     private val callChanges = Changes(changes, "calls.changed")
+    private var watchingSms = false
+    private var watchingCalls = false
     @Volatile private var retryDelay = 2_000L
 
     // A socket can die while the phone sleeps without noticing: renew it on wake-up and now and then.
@@ -137,12 +140,9 @@ class LinkService : Service() {
         }
         secret = key
         relayUrl = store.relay
-        // A share that was killed may have left the screen dark.
-        if (!ScreenService.sharing) Dimmer.restore(this)
         phone = Phone(this)
         instance = this
         val filter = IntentFilter().apply {
-            addAction(Telephony.Sms.Intents.SMS_RECEIVED_ACTION)
             addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
@@ -153,9 +153,7 @@ class LinkService : Service() {
             addAction(WAKE)
         }
         registerReceiver(waker, wake, Context.RECEIVER_NOT_EXPORTED)
-        // Also covers what is written on the phone itself. Refused until the permission is granted.
-        runCatching { contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, smsChanges) }
-        runCatching { contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callChanges) }
+        watch()
         scheduleWake()
         listen()
     }
@@ -169,7 +167,23 @@ class LinkService : Service() {
         )
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (this::phone.isInitialized) watch()
+        return START_STICKY
+    }
+
+    // Refused until the permission is granted, so tried again each time the app is opened.
+    private fun watch() {
+        if (!watchingSms && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+            watchingSms = runCatching {
+                contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, smsChanges)
+            }.isSuccess
+            worker.execute { runCatching { phone.newSms() } }
+        }
+        if (!watchingCalls) watchingCalls = runCatching {
+            contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callChanges)
+        }.isSuccess
+    }
 
     override fun onDestroy() {
         stopped = true

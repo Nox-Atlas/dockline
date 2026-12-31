@@ -2,11 +2,12 @@
 
 Dockline relie un téléphone Android à un PC Windows, en Wi-Fi comme en données mobiles, sans aucun débogage à activer sur le téléphone.
 
-## Ce que fait la version 0.1.0
+## Ce que fait Dockline
 
 - SMS : lire les conversations, répondre et écrire depuis le PC.
 - Notifications du téléphone sur le PC, avec réponse rapide.
-- Alerte d'appel, décrocher et raccrocher (la voix reste sur le téléphone).
+- Alerte d'appel, décrocher et raccrocher (la voix reste sur le téléphone), journal et appel depuis le PC.
+- Écran du téléphone affiché sur le PC, sans contrôle à distance.
 - Presse-papiers : automatique du PC vers le téléphone, en un appui dans l'autre sens.
 - Association par QR code, chiffrement de bout en bout.
 

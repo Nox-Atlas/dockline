@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Version allégée : plus de service d'accessibilité (ni souris ni clavier du PC sur le téléphone), plus de baisse de luminosité, ouverture d'une appli confirmée par un toucher sur le téléphone.
+- Permissions retirées : réception des SMS, réglages système, demande d'exemption de batterie (à régler à la main).
+
 ## 0.4.2
 
 - Appel lancé depuis le PC : haut-parleur activé si aucun écouteur ni casque n'est connecté au téléphone. Appel décroché depuis le PC : inchangé. L'application Windows reste en 0.4.1.

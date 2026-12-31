@@ -24,7 +24,7 @@ import androidx.compose.runtime.setValue
 import com.google.zxing.integration.android.IntentIntegrator
 
 private val phonePermissions = arrayOf(
-    Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS,
+    Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
     Manifest.permission.READ_CONTACTS, Manifest.permission.READ_PHONE_STATE,
     Manifest.permission.READ_CALL_LOG, Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE,
     Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.CAMERA,
@@ -51,8 +51,6 @@ class MainActivity : ComponentActivity() {
         notifications = getSystemService(NotificationManager::class.java)
             .isNotificationListenerAccessGranted(ComponentName(this, NotifListener::class.java)),
         battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
-        dimming = Dimmer.allowed(this),
-        control = ControlService.enabled,
         crash = CrashReport.file(this).exists(),
     )
 
@@ -68,10 +66,7 @@ class MainActivity : ComponentActivity() {
                 prefs.edit().putBoolean("asked", true).apply()
             }
             UiAction.Notifications -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            UiAction.Battery -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, here))
-            UiAction.Dimming -> startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, here))
-            UiAction.ControlOn -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            UiAction.ControlOff -> toast(if (ControlService.disable()) "Contrôle coupé" else "Le contrôle était déjà coupé")
+            UiAction.Battery -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, here))
             UiAction.Share -> startActivity(Intent(this, ScreenActivity::class.java))
             UiAction.Clipboard -> startActivity(Intent(this, ClipActivity::class.java))
             UiAction.Pair -> IntentIntegrator(this).setPrompt("QR code affiché par Dockline sur le PC")

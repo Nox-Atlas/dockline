@@ -111,9 +111,8 @@ object Remote {
         val state = when {
             intent == null -> "missing"
             context.getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "locked"
-            // Android only lets a background app open another while the control service is on.
-            ControlService.enabled && runCatching { context.startActivity(intent) }.isSuccess -> "opened"
             else -> {
+                // Android does not let a background app open another: a touch on the phone does it.
                 ask(context, intent)
                 "asked"
             }
@@ -140,8 +139,12 @@ object Remote {
 }
 
 /** Tells the PC that a list it shows is out of date, once per burst of changes. */
-class Changes(private val handler: Handler, private val type: String) : ContentObserver(handler) {
-    private val tell = Runnable { LinkService.broadcast(JSONObject().put("t", type)) }
+class Changes(private val handler: Handler, private val type: String, private val also: () -> Unit = {}) :
+    ContentObserver(handler) {
+    private val tell = Runnable {
+        LinkService.broadcast(JSONObject().put("t", type))
+        also()
+    }
 
     override fun onChange(selfChange: Boolean) {
         handler.removeCallbacks(tell)

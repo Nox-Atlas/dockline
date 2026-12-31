@@ -66,12 +66,10 @@ data class UiState(
     val phone: Boolean = false,
     val notifications: Boolean = false,
     val battery: Boolean = false,
-    val dimming: Boolean = false,
-    val control: Boolean = false,
     val crash: Boolean = false,
 )
 
-enum class UiAction { Phone, Notifications, Battery, Dimming, ControlOn, ControlOff, Share, Clipboard, Pair, Forget, Details, Crash }
+enum class UiAction { Phone, Notifications, Battery, Share, Clipboard, Pair, Forget, Details, Crash }
 
 private class Palette(
     val bg: Color, val card: Color, val ink: Color, val mute: Color, val line: Color,
@@ -202,7 +200,7 @@ private fun ColumnScope.Home(state: UiState, act: (UiAction) -> Unit) {
         Text(detail, style = style(13, FontWeight.Normal, colors.mute), textAlign = TextAlign.Center)
     }
     if (state.paired) {
-        Action("Partager l'écran", "Voir et piloter depuis le PC", SCREEN_ICON) { act(UiAction.Share) }
+        Action("Partager l'écran", "Le voir depuis le PC", SCREEN_ICON) { act(UiAction.Share) }
         Action("Envoyer le presse-papiers", "Envoyer le texte copié au PC", CLIP_ICON) { act(UiAction.Clipboard) }
     }
     Action(if (state.paired) "Associer un autre PC" else "Associer un PC", "Scanner son QR code", QR_ICON) { act(UiAction.Pair) }
@@ -233,12 +231,7 @@ private fun ColumnScope.SettingsTab(state: UiState, act: (UiAction) -> Unit) {
     Group("Autorisations") {
         Setting("SMS, contacts, appels", "Messages, appels et caméra", state.phone) { act(UiAction.Phone) }
         Setting("Notifications", "Les voir sur le PC", state.notifications) { act(UiAction.Notifications) }
-        Setting("Batterie sans limite", "Rester connecté", state.battery) { act(UiAction.Battery) }
-    }
-    Group("Écran") {
-        Setting("Assombrir en partage", "Luminosité au minimum", state.dimming) { act(UiAction.Dimming) }
-        if (state.control) Setting("Contrôle depuis le PC", "Coupe-le avant ta banque", false, "Couper") { act(UiAction.ControlOff) }
-        else Setting("Contrôle depuis le PC", "Service d'accessibilité", false, "Activer") { act(UiAction.ControlOn) }
+        Setting("Batterie sans limite", "Batterie > Non restreinte", state.battery, "Ouvrir") { act(UiAction.Battery) }
     }
     Group("Appareil") {
         if (state.paired) Setting("PC associé", "Oublier ce PC", false, "Oublier") { act(UiAction.Forget) }

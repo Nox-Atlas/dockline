@@ -29,11 +29,7 @@ class Phone(private val context: Context) {
             "notif.list.get" -> NotifListener.sendActive(context)
             "screen.start" -> ScreenService.request(context, message.optInt("bitrate", 1_500_000))
             "screen.stop" -> ScreenService.stop(context)
-            "screen.dim" -> ScreenService.dim(message.getBoolean("on"))
             "screen.ack" -> ScreenService.ack(message.getInt("n"))
-            "screen.touch" -> ControlService.touch(message)
-            "screen.key" -> ControlService.key(message.getString("key"))
-            "screen.text" -> ControlService.type(message.getString("text"))
             "calls.list.get" -> Remote.calls(context, ::name)
             "call.dial" -> Remote.dial(context, message.getString("number"))
             "apps.list.get" -> Remote.apps(context)
@@ -57,14 +53,6 @@ class Phone(private val context: Context) {
 
     fun onBroadcast(intent: Intent) {
         when (intent.action) {
-            Telephony.Sms.Intents.SMS_RECEIVED_ACTION -> {
-                val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
-                val address = parts.firstOrNull()?.originatingAddress ?: return
-                LinkService.broadcast(
-                    JSONObject().put("t", "sms.new").put("address", address).put("name", name(address))
-                        .put("body", parts.joinToString("") { it.messageBody.orEmpty() })
-                )
-            }
             TelephonyManager.ACTION_PHONE_STATE_CHANGED -> {
                 val state = when (intent.getStringExtra(TelephonyManager.EXTRA_STATE)) {
                     TelephonyManager.EXTRA_STATE_RINGING -> "ringing"
@@ -79,6 +67,32 @@ class Phone(private val context: Context) {
                         .put("number", number.orEmpty()).put("name", number?.let(::name).orEmpty())
                 )
             }
+        }
+    }
+
+    private var lastSms = -1L
+
+    /** Announces the messages received since the previous call; the first call only marks where to start. */
+    fun newSms() {
+        if (!granted(Manifest.permission.READ_SMS)) return
+        val since = lastSms
+        context.contentResolver.query(
+            Telephony.Sms.Inbox.CONTENT_URI, arrayOf("_id", "address", "body"), "_id > ?",
+            arrayOf(since.toString()), "_id DESC"
+        )?.use {
+            if (!it.moveToFirst()) {
+                if (since < 0) lastSms = 0
+                return
+            }
+            lastSms = it.getLong(0)
+            if (since < 0) return
+            do {
+                val address = it.getString(1) ?: continue
+                LinkService.broadcast(
+                    JSONObject().put("t", "sms.new").put("address", address).put("name", name(address))
+                        .put("body", it.getString(2).orEmpty())
+                )
+            } while (it.moveToNext())
         }
     }
 
