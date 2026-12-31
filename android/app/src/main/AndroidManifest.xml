@@ -24,7 +24,7 @@
         </intent>
     </queries>
 
-    <application android:label="Dockline" android:icon="@drawable/ic_dockline" android:allowBackup="false">
+    <application android:name=".DocklineApp" android:label="Dockline" android:icon="@drawable/ic_dockline" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

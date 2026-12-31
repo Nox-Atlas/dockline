@@ -3,6 +3,8 @@ package dockline.app
 import android.Manifest
 import android.app.Activity
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -59,6 +61,13 @@ class MainActivity : Activity() {
         button("Oublier ce PC") {
             Store(this).forget()
             stopService(Intent(this, LinkService::class.java))
+        }
+        CrashReport.read(this)?.let { report ->
+            button("Copier le rapport du dernier plantage") {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Dockline", report))
+                CrashReport.file(this).delete()
+                toast("Rapport copié : colle-le dans la conversation")
+            }
         }
         setContentView(ScrollView(this).apply { addView(column) })
     }
