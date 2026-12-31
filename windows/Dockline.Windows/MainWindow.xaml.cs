@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -100,6 +101,7 @@ partial class MainWindow : Window
         NavCalls.Checked += (_, _) => { Page(CallsPage); Send(new JsonObject { ["t"] = "calls.list.get" }); };
         NavApps.Checked += (_, _) => { Page(AppsPage); if (apps.Count == 0) Send(new JsonObject { ["t"] = "apps.list.get" }); };
         CallButton.Click += (_, _) => Dial();
+        PhoneLinkButton.Click += (_, _) => DialWithPhoneLink();
         DialNumber.KeyDown += (_, e) => { if (e.Key == Key.Enter) Dial(); };
         Calls.SelectionChanged += (_, _) => { if (Calls.SelectedItem is CallItem c) DialNumber.Text = c.Number; };
         AppSearch.TextChanged += (_, _) => ShowApps();
@@ -431,6 +433,22 @@ partial class MainWindow : Window
         if (number.Length == 0) return;
         if (!link.Connected) Note("Le téléphone n'est pas connecté.");
         else Send(new JsonObject { ["t"] = "call.dial", ["number"] = number });
+    }
+
+    // Dockline cannot carry call audio, so the number is handed to Windows' own phone app.
+    private void DialWithPhoneLink()
+    {
+        var installed = Directory.Exists(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Packages", "Microsoft.YourPhone_8wekyb3d8bbwe"));
+        var number = new string(DialNumber.Text.Where(c => char.IsDigit(c) || c == '+').ToArray());
+        var target = !installed ? "ms-windows-store://search/?query=Phone%20Link" : number.Length > 0 ? "tel:" + number : "ms-phone:";
+        try { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Note("Windows n'a pas pu ouvrir Mobile connecté.");
+            return;
+        }
+        if (!installed) Note("Mobile connecté n'est pas installé : installe-le, associe ton téléphone, puis réessaie.");
     }
 
     private void FillCalls(JsonArray list)

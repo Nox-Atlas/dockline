@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 (2026-12-31)
+
+- PC : bouton « Appeler via Mobile connecté » dans l'onglet Appels, pour parler depuis le PC. L'application Android reste en 0.4.0.
+
 ## 0.4.0 (2026-12-31)
 
 - SMS envoyés du PC : affichés aussitôt avec leur état (envoi, envoyé, non envoyé) ; envoi possible avec deux SIM réglées sur « toujours demander ».
