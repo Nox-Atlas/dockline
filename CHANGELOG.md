@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 (2026-12-31)
+
+- Connexion : réseau local et relais essayés en même temps, reprise rapide après une coupure ou une veille.
+- Le téléphone renouvelle sa liaison avec le relais au réveil.
+- Saisie inactive tant qu'aucun destinataire n'est choisi ; les échecs de connexion sont écrits dans le journal.
+
 ## 0.3.0 (2026-12-31)
 
 - Nouvelle interface sur PC (WPF) et sur téléphone (Jetpack Compose), en clair et en sombre selon le système.

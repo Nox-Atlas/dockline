@@ -1,5 +1,6 @@
 package dockline.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,6 +15,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Telephony
 import android.telephony.TelephonyManager
 import dockline.core.Crypto
@@ -42,6 +44,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 const val LAN_PORT = 47800
+private const val WAKE = "dockline.app.WAKE"
 
 fun lanAddresses(): List<String> = NetworkInterface.getNetworkInterfaces().toList()
     .filter { it.isUp && (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) }
@@ -81,7 +84,7 @@ class LinkService : Service() {
     private val sender = Executors.newSingleThreadExecutor()
     private val worker = Executors.newSingleThreadExecutor()
     private val pending = Semaphore(4)
-    private val http = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
     private lateinit var phone: Phone
     private var secret = ByteArray(0)
     private var relayUrl = ""
@@ -91,6 +94,15 @@ class LinkService : Service() {
     @Volatile private var stopped = false
     private var network: Network? = null
     private val retry = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var retryDelay = 2_000L
+
+    // A socket can die while the phone sleeps without noticing: renew it on wake-up and now and then.
+    private val waker = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (sessions.isEmpty()) connectRelay()
+            if (intent.action == WAKE) scheduleWake()
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -130,7 +142,23 @@ class LinkService : Service() {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(networkCallback)
+        val wake = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(WAKE)
+        }
+        registerReceiver(waker, wake, Context.RECEIVER_NOT_EXPORTED)
+        scheduleWake()
         listen()
+    }
+
+    private fun wakeIntent() =
+        PendingIntent.getBroadcast(this, 1, Intent(WAKE).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+
+    private fun scheduleWake() {
+        getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 10 * 60_000, wakeIntent()
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
@@ -140,6 +168,8 @@ class LinkService : Service() {
         instance = null
         retry.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(receiver) }
+        runCatching { unregisterReceiver(waker) }
+        runCatching { getSystemService(AlarmManager::class.java).cancel(wakeIntent()) }
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { server?.close() }
         socket?.cancel()
@@ -254,7 +284,14 @@ class LinkService : Service() {
 
             private fun lost(ws: WebSocket) {
                 end()
-                if (ws === socket && !stopped) retry.postDelayed({ connectRelay() }, 15_000)
+                if (ws === socket && !stopped) {
+                    retry.postDelayed({ connectRelay() }, retryDelay)
+                    retryDelay = (retryDelay * 2).coerceAtMost(30_000)
+                }
+            }
+
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                retryDelay = 2_000
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {

@@ -11,11 +11,15 @@ public sealed record LinkSettings(byte[] Secret, string Relay, IReadOnlyList<str
 /// <summary>Keeps one authenticated session with the phone, on the local network when possible, else through the relay.</summary>
 public sealed class Link(Func<LinkSettings?> settings)
 {
+    private sealed record Found(SecureChannel Channel, JsonObject Hello, bool Lan);
+
     private SecureChannel? channel;
     private CancellationTokenSource? session;
 
     public event Action<JsonObject>? Received;
     public event Action<string?>? StateChanged;
+    /// <summary>Why a connection attempt failed, for the log.</summary>
+    public event Action<string>? Trace;
     /// <summary>A binary video frame: 0, flags, sequence number on 4 bytes, then H.264 data.</summary>
     public event Action<byte[]>? Video;
 
@@ -32,11 +36,14 @@ public sealed class Link(Func<LinkSettings?> settings)
                 var s = settings();
                 if (s != null) await SessionAsync(s, current.Token);
             }
-            catch (Exception) { }
+            catch (Exception e)
+            {
+                if (channel != null && !current.IsCancellationRequested) Trace?.Invoke($"Liaison perdue ({e.GetType().Name})");
+            }
             channel?.Dispose();
             channel = null;
             StateChanged?.Invoke(null);
-            try { await Task.Delay(3000, ct); } catch (OperationCanceledException) { }
+            try { await Task.Delay(500, ct); } catch (OperationCanceledException) { }
         }
     }
 
@@ -75,7 +82,7 @@ public sealed class Link(Func<LinkSettings?> settings)
         catch { opened.Dispose(); throw; }
     }
 
-    private static async Task<(SecureChannel, JsonObject)?> TryLanAsync(LinkSettings s, IEnumerable<string> hosts, int port, CancellationToken ct)
+    private static async Task<(SecureChannel, JsonObject)?> TryLanAsync(LinkSettings s, IEnumerable<string> hosts, CancellationToken ct)
     {
         foreach (var host in hosts.Where(h => h.Length > 0).Distinct())
         {
@@ -83,7 +90,7 @@ public sealed class Link(Func<LinkSettings?> settings)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(2500);
-                var tcp = await StreamTransport.ConnectAsync(host, port, timeout.Token);
+                var tcp = await StreamTransport.ConnectAsync(host, s.Port, timeout.Token);
                 return await OpenAsync(tcp, s.Secret, ct);
             }
             catch (Exception) when (!ct.IsCancellationRequested) { }
@@ -110,26 +117,84 @@ public sealed class Link(Func<LinkSettings?> settings)
         return found;
     }
 
+    private static async Task<Found> SearchLanAsync(LinkSettings s, CancellationToken ct)
+    {
+        while (true)
+        {
+            var found = await TryLanAsync(s, s.PhoneHosts, ct)
+                ?? await TryLanAsync(s, await ScanAsync(s.Neighbours, s.Port, ct), ct);
+            if (found != null) return new Found(found.Value.Item1, found.Value.Item2, true);
+            await Task.Delay(4000, ct);
+        }
+    }
+
+    private async Task<Found> SearchRelayAsync(LinkSettings s, CancellationToken ct)
+    {
+        while (true)
+        {
+            var joined = false;
+            try
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                wait.CancelAfter(60000);
+                var relay = await RelayTransport.ConnectAsync(s.Relay, s.Secret, wait.Token);
+                joined = true;
+                var (opened, hello) = await OpenAsync(relay, s.Secret, ct);
+                return new Found(opened, hello, false);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                Trace?.Invoke(joined ? "Relais : le téléphone est inscrit mais ne répond pas"
+                    : e is OperationCanceledException ? "Relais : le téléphone n'y est pas"
+                    : $"Relais injoignable ({e.GetType().Name})");
+            }
+            await Task.Delay(1000, ct);
+        }
+    }
+
+    /// <summary>Searches the local network and the relay at once; a local answer wins if it comes soon enough.</summary>
+    private async Task<Found> FindAsync(LinkSettings s, CancellationToken ct)
+    {
+        using var search = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var lan = SearchLanAsync(s, search.Token);
+        var relay = s.Relay.Length > 0 ? SearchRelayAsync(s, search.Token) : null;
+        Found? found = null;
+        try
+        {
+            var first = relay == null ? lan : await Task.WhenAny(lan, relay);
+            found = await first;
+            if (!found.Lan)
+            {
+                // The phone just said where it is: prefer that over the relay.
+                var ips = found.Hello["ips"]?.AsArray().Select(n => n!.GetValue<string>()).ToList() ?? [];
+                var direct = await TryLanAsync(s, ips, ct);
+                if (direct != null)
+                {
+                    found.Channel.Dispose();
+                    found = new Found(direct.Value.Item1, direct.Value.Item2, true);
+                }
+            }
+            return found;
+        }
+        finally
+        {
+            search.Cancel();
+            foreach (var task in new[] { lan, relay })
+            {
+                if (task == null) continue;
+                try
+                {
+                    var other = await task;
+                    if (other.Channel != found?.Channel) other.Channel.Dispose();
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+
     private async Task SessionAsync(LinkSettings s, CancellationToken ct)
     {
-        var local = await TryLanAsync(s, s.PhoneHosts, s.Port, ct)
-            ?? await TryLanAsync(s, await ScanAsync(s.Neighbours, s.Port, ct), s.Port, ct);
-        var viaLan = local != null;
-        if (local == null)
-        {
-            if (s.Relay.Length == 0) return;
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            wait.CancelAfter(60000);
-            var relay = await RelayTransport.ConnectAsync(s.Relay, s.Secret, wait.Token);
-            var remote = await OpenAsync(relay, s.Secret, ct);
-            var ips = remote.Item2["ips"]?.AsArray().Select(n => n!.GetValue<string>()).ToList() ?? [];
-            local = await TryLanAsync(s, ips, s.Port, ct);
-            viaLan = local != null;
-            if (local == null) local = remote;
-            else remote.Item1.Dispose();
-        }
-
-        var (opened, hello) = local.Value;
+        var (opened, hello, viaLan) = await FindAsync(s, ct);
         channel = opened;
         StateChanged?.Invoke(viaLan ? "Wi-Fi" : "relais");
         Received?.Invoke(hello);
@@ -141,7 +206,7 @@ public sealed class Link(Func<LinkSettings?> settings)
             while (true)
             {
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                idle.CancelAfter(75000);
+                idle.CancelAfter(40000);
                 var data = await opened.ReceiveBytesAsync(idle.Token);
                 if (data.Length > 6 && data[0] == 0) Video?.Invoke(data);
                 else Received?.Invoke(JsonNode.Parse(System.Text.Encoding.UTF8.GetString(data))!.AsObject());
@@ -160,7 +225,7 @@ public sealed class Link(Func<LinkSettings?> settings)
         {
             while (true)
             {
-                await Task.Delay(30000, ct);
+                await Task.Delay(15000, ct);
                 await SendAsync(new JsonObject { ["t"] = "ping" });
             }
         }

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -9,6 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Dockline.Core;
+using Microsoft.Win32;
 using QRCoder;
 using Forms = System.Windows.Forms;
 
@@ -63,6 +65,7 @@ partial class MainWindow : Window
     private string? route;
     private bool quitting;
     private bool filling;
+    private string lastTrace = "";
 
     public MainWindow(Settings settings)
     {
@@ -116,11 +119,23 @@ partial class MainWindow : Window
         link.Received += m => OnUi(() => OnMessage(m));
         link.StateChanged += state => OnUi(() => ShowState(state));
         link.Video += screen.Add;
+        link.Trace += line => OnUi(() =>
+        {
+            // The same failure repeats every few seconds: log it once.
+            if (line == lastTrace) return;
+            lastTrace = line;
+            Settings.Log(line);
+        });
+        // Do not wait for a dead connection to time out after a sleep or a change of network.
+        SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == PowerModes.Resume) link.Reconnect(); };
+        NetworkChange.NetworkAddressChanged += (_, _) => { if (!link.Connected) link.Reconnect(); };
+        ShowCompose();
     }
 
     public void Start()
     {
         settings.Save();
+        Settings.Log($"Démarrage {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}");
         var handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(handle)!.AddHook((IntPtr window, int message, IntPtr w, IntPtr l, ref bool handled) =>
         {
@@ -320,6 +335,7 @@ partial class MainWindow : Window
             if (at >= 0) allThreads[at] = current = t with { Unread = false };
             Dispatcher.BeginInvoke(ShowThreads);
         }
+        ShowCompose();
         OpenThread();
     }
 
@@ -351,7 +367,16 @@ partial class MainWindow : Window
         Header.Visibility = Visibility.Collapsed;
         Number.Visibility = Visibility.Visible;
         Number.Clear();
+        ShowCompose();
         Number.Focus();
+    }
+
+    // Nothing can be typed until there is someone to send it to.
+    private void ShowCompose()
+    {
+        var ready = current != null || Number.Visibility == Visibility.Visible;
+        Message.IsEnabled = SendButton.IsEnabled = ready;
+        Message.Opacity = SendButton.Opacity = ready ? 1 : 0.4;
     }
 
     private async void SendSms()

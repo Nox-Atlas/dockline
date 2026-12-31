@@ -80,4 +80,35 @@ public class LinkTests
         await socket.SendAsync(buffer.AsMemory(0, 19), System.Net.WebSockets.WebSocketMessageType.Binary, true, stop.Token);
         await shaking;
     }
+
+    [Fact]
+    public async Task FindsThePhoneOnTheLanWhileTheRelayHangs()
+    {
+        var secret = new byte[32];
+        var relay = new TcpListener(IPAddress.Loopback, 0);
+        relay.Start();
+        var probe = new TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var stop = new CancellationTokenSource(20000);
+        var link = new Link(() => new LinkSettings(secret, $"http://127.0.0.1:{((IPEndPoint)relay.LocalEndpoint).Port}", ["127.0.0.1"], port));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var run = link.RunAsync(stop.Token);
+
+        await Task.Delay(1000, stop.Token);
+        var listener = new TcpListener(IPAddress.Loopback, port);
+        listener.Start();
+        using var client = await listener.AcceptTcpClientAsync(stop.Token);
+        using var phone = new SecureChannel(new StreamTransport(client.GetStream()), secret, false);
+        await phone.HandshakeAsync(stop.Token);
+        await phone.ReceiveAsync(stop.Token);
+        await phone.SendAsync("""{"t":"hello","ips":[]}""", stop.Token);
+        while (!link.Connected) await Task.Delay(20, stop.Token);
+        Console.WriteLine($"connected after {clock.ElapsedMilliseconds} ms");
+        Assert.True(clock.ElapsedMilliseconds < 8000);
+
+        stop.Cancel();
+        await run;
+    }
 }
