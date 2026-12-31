@@ -135,7 +135,7 @@ sealed class ScreenView : Grid
     /// <summary>Called from the network thread with a video frame.</summary>
     public void Add(byte[] data) => frames.Add(data);
 
-    private void Start()
+    public void Start()
     {
         if (!connected()) { Show("Le téléphone n'est pas connecté."); return; }
         wanted = true;

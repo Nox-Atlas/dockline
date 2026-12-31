@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 (2026-12-31)
+
+- SMS envoyés du PC : affichés aussitôt avec leur état (envoi, envoyé, non envoyé) ; envoi possible avec deux SIM réglées sur « toujours demander ».
+- Les messages écrits ou reçus sur le téléphone rafraîchissent le PC.
+- Onglet Appels : journal et appel lancé depuis le PC (le son reste sur le téléphone).
+- Onglet Applis : ouvrir une appli du téléphone et la voir dans Écran.
+- Dates d'une autre année affichées avec l'année.
+
 ## 0.3.1 (2026-12-31)
 
 - Connexion : réseau local et relais essayés en même temps, reprise rapide après une coupure ou une veille.

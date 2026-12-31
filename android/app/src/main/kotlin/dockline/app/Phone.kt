@@ -14,6 +14,7 @@ import android.provider.ContactsContract
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,8 +34,12 @@ class Phone(private val context: Context) {
             "screen.touch" -> ControlService.touch(message)
             "screen.key" -> ControlService.key(message.getString("key"))
             "screen.text" -> ControlService.type(message.getString("text"))
+            "calls.list.get" -> Remote.calls(context, ::name)
+            "call.dial" -> Remote.dial(context, message.getString("number"))
+            "apps.list.get" -> Remote.apps(context)
+            "app.open" -> Remote.open(context, message.getString("id"))
             "sms.thread.get" -> messages(message.getLong("id"))
-            "sms.send" -> send(message.getString("address"), message.getString("body"))
+            "sms.send" -> send(message.getString("address"), message.getString("body"), message.optLong("ref"))
             "notif.reply" -> NotifListener.reply(context, message.getString("key"), message.getString("text"))
             "call.answer" -> telecom { @Suppress("DEPRECATION") it.acceptRingingCall() }
             "call.hangup" -> telecom { @Suppress("DEPRECATION") it.endCall() }
@@ -126,20 +131,20 @@ class Phone(private val context: Context) {
         LinkService.broadcast(JSONObject().put("t", "sms.messages").put("id", thread).put("messages", JSONArray(list)))
     }
 
-    private fun send(address: String, body: String) {
-        if (body.isEmpty() || address.isBlank() || !granted(Manifest.permission.SEND_SMS)) return result(false, address)
+    private fun send(address: String, body: String, ref: Long) {
+        if (body.isEmpty() || address.isBlank() || !granted(Manifest.permission.SEND_SMS)) return result(false, address, ref, 0)
         try {
-            val manager = context.getSystemService(SmsManager::class.java)
+            val manager = smsManager()
             val parts = manager.divideMessage(body)
             val action = "dockline.SMS_SENT.${++sendCounter}.${System.nanoTime()}"
             context.registerReceiver(object : BroadcastReceiver() {
                 private var left = parts.size
-                private var ok = true
+                private var error = 0
                 override fun onReceive(c: Context, i: Intent) {
-                    if (resultCode != android.app.Activity.RESULT_OK) ok = false
+                    if (resultCode != android.app.Activity.RESULT_OK) error = resultCode
                     if (--left == 0) {
                         context.unregisterReceiver(this)
-                        result(ok, address)
+                        result(error == 0, address, ref, error)
                     }
                 }
             }, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
@@ -148,10 +153,21 @@ class Phone(private val context: Context) {
             )
             manager.sendMultipartTextMessage(address, null, parts, ArrayList(parts.map { sent }), null)
         } catch (e: Exception) {
-            result(false, address)
+            result(false, address, ref, 0)
         }
     }
 
-    private fun result(ok: Boolean, address: String) =
-        LinkService.broadcast(JSONObject().put("t", "sms.sent").put("ok", ok).put("address", address))
+    /** With two SIMs and "ask every time", the default manager has no line to send from. */
+    private fun smsManager(): SmsManager {
+        val manager = context.getSystemService(SmsManager::class.java)
+        if (SubscriptionManager.getDefaultSmsSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID ||
+            !granted(Manifest.permission.READ_PHONE_STATE)
+        ) return manager
+        val line = context.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoList?.firstOrNull()
+        return if (line == null) manager else manager.createForSubscriptionId(line.subscriptionId)
+    }
+
+    private fun result(ok: Boolean, address: String, ref: Long, error: Int) = LinkService.broadcast(
+        JSONObject().put("t", "sms.sent").put("ok", ok).put("address", address).put("ref", ref).put("error", error)
+    )
 }

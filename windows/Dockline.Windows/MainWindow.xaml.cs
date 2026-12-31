@@ -32,13 +32,26 @@ sealed record ThreadItem(long Id, string Address, string Name, string Snippet, l
     public string When => Date <= 0 ? "" : Short(DateTimeOffset.FromUnixTimeMilliseconds(Date).LocalDateTime);
     public Visibility Dot => Unread ? Visibility.Visible : Visibility.Collapsed;
 
-    private static string Short(DateTime when) =>
+    public static string Short(DateTime when) =>
         when.Date == DateTime.Today ? when.ToString("HH:mm")
         : when.Date == DateTime.Today.AddDays(-1) ? "Hier"
-        : when.ToString("dd/MM");
+        : when.ToString(when.Year == DateTime.Today.Year ? "dd/MM" : "dd/MM/yy");
 }
 
 sealed record Bubble(string Body, string When, bool Me);
+
+/// <summary>A message written on this PC, shown until the phone's own list contains it.</summary>
+sealed record Outgoing(long Ref, string Address, string Body, long Date, string State);
+
+sealed record CallItem(string Number, string Name, string Kind, long Date, long Seconds)
+{
+    public string Who => Name.Length > 0 ? Name : Number.Length > 0 ? Number : "Numéro masqué";
+    public string Detail => (Kind switch { "out" => "Sortant", "missed" => "Manqué", "rejected" => "Refusé", _ => "Entrant" })
+        + (Seconds > 0 ? $" · {Seconds / 60} min {Seconds % 60:00} s" : "");
+    public string When => ThreadItem.Short(DateTimeOffset.FromUnixTimeMilliseconds(Date).LocalDateTime);
+}
+
+sealed record AppItem(string Id, string Label, BitmapImage? Icon);
 
 sealed record NotifItem(string Key, string App, string Title, string Body, bool CanReply);
 
@@ -66,6 +79,9 @@ partial class MainWindow : Window
     private bool quitting;
     private bool filling;
     private string lastTrace = "";
+    private readonly List<Outgoing> outgoing = [];
+    private readonly List<AppItem> apps = [];
+    private List<Bubble> history = [];
 
     public MainWindow(Settings settings)
     {
@@ -81,6 +97,16 @@ partial class MainWindow : Window
         NavMessages.Checked += (_, _) => Page(MessagesPage);
         NavNotifications.Checked += (_, _) => Page(NotificationsPage);
         NavScreen.Checked += (_, _) => Page(ScreenHost);
+        NavCalls.Checked += (_, _) => { Page(CallsPage); Send(new JsonObject { ["t"] = "calls.list.get" }); };
+        NavApps.Checked += (_, _) => { Page(AppsPage); if (apps.Count == 0) Send(new JsonObject { ["t"] = "apps.list.get" }); };
+        CallButton.Click += (_, _) => Dial();
+        DialNumber.KeyDown += (_, e) => { if (e.Key == Key.Enter) Dial(); };
+        Calls.SelectionChanged += (_, _) => { if (Calls.SelectedItem is CallItem c) DialNumber.Text = c.Number; };
+        AppSearch.TextChanged += (_, _) => ShowApps();
+        Apps.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is Button { DataContext: AppItem app }) Send(new JsonObject { ["t"] = "app.open", ["id"] = app.Id });
+        }));
         NavSettings.Checked += (_, _) => Page(SettingsPage);
         ClipButton.Click += (_, _) => { settings.SyncClipboard = !settings.SyncClipboard; settings.Save(); ShowClipState(); };
         NewButton.Click += (_, _) => NewMessage();
@@ -177,7 +203,7 @@ partial class MainWindow : Window
 
     private void Page(UIElement page)
     {
-        foreach (var each in new UIElement[] { MessagesPage, NotificationsPage, ScreenHost, SettingsPage })
+        foreach (var each in new UIElement[] { MessagesPage, NotificationsPage, CallsPage, AppsPage, ScreenHost, SettingsPage })
             each.Visibility = each == page ? Visibility.Visible : Visibility.Collapsed;
         if (page != SettingsPage) ShowPairing(false);
         if (page == ScreenHost) screen.Focus();
@@ -250,10 +276,15 @@ partial class MainWindow : Window
                     Balloon(Get(m, "name"), Get(m, "body"));
                     RefreshSoon();
                     break;
-                case "sms.sent":
-                    if (Flag(m, "ok")) { sentTo = Get(m, "address"); RefreshSoon(); }
-                    else Note("SMS non envoyé : " + Get(m, "address"));
+                case "sms.sent": OnSent(m); break;
+                case "sms.changed": RequestThreads(); break;
+                case "calls.list": FillCalls(m["calls"]!.AsArray()); break;
+                case "calls.changed": if (CallsPage.IsVisible) Send(new JsonObject { ["t"] = "calls.list.get" }); break;
+                case "call.dialed":
+                    Note(Flag(m, "ok") ? "Appel lancé sur le téléphone" : "Appel refusé : vérifie l'autorisation « appels » dans l'appli du téléphone.");
                     break;
+                case "apps.list": FillApps(m); break;
+                case "app.opened": OnOpened(Get(m, "state")); break;
                 case "screen.state": screen.ShowState(Get(m, "state"), Flag(m, "control"), m["canDim"]?.GetValue<bool>(), Flag(m, "dimmed")); break;
                 case "notif.status": AccessWarning.Visibility = Flag(m, "access") ? Visibility.Collapsed : Visibility.Visible; break;
                 case "notif": AddNotification(m); break;
@@ -321,7 +352,7 @@ partial class MainWindow : Window
 
     private void Select(ThreadItem t)
     {
-        if (current?.Id != t.Id) Bubbles.ItemsSource = null;
+        if (current?.Id != t.Id) { Bubbles.ItemsSource = null; history = []; }
         current = t;
         Header.Visibility = Visibility.Visible;
         Number.Visibility = Visibility.Collapsed;
@@ -347,16 +378,108 @@ partial class MainWindow : Window
     private void FillConversation(JsonObject m)
     {
         if (current == null || current.Id != m["id"]!.GetValue<long>()) return;
-        var lines = m["messages"]!.AsArray().Select(n =>
+        history = m["messages"]!.AsArray().Select(n =>
         {
             var o = n!.AsObject();
             var when = DateTimeOffset.FromUnixTimeMilliseconds(o["date"]!.GetValue<long>()).LocalDateTime;
             return new Bubble(Get(o, "body"), when.Date == DateTime.Today ? when.ToString("HH:mm") : when.ToString("dd/MM HH:mm"), Flag(o, "me"));
         }).ToList();
+        // The phone's list is the reference: forget what it already contains.
+        foreach (var n in m["messages"]!.AsArray())
+        {
+            var o = n!.AsObject();
+            if (!Flag(o, "me")) continue;
+            var same = outgoing.FindIndex(s => SameNumber(s.Address, current.Address) && s.Body == Get(o, "body")
+                && Math.Abs(o["date"]!.GetValue<long>() - s.Date) < 600_000);
+            if (same >= 0) outgoing.RemoveAt(same);
+        }
+        ShowConversation();
+    }
+
+    private void ShowConversation()
+    {
+        var lines = history.Concat(outgoing.Where(s => current != null && SameNumber(s.Address, current.Address))
+            .Select(s => new Bubble(s.Body, s.State, true))).ToList();
         if (Bubbles.ItemsSource is List<Bubble> old && old.SequenceEqual(lines)) return;
         Bubbles.ItemsSource = lines;
         Scroller.UpdateLayout();
         Scroller.ScrollToEnd();
+    }
+
+    private void SetState(long reference, string state, bool onlyPending = false)
+    {
+        var at = outgoing.FindIndex(s => s.Ref == reference);
+        if (at < 0 || onlyPending && outgoing[at].State != "Envoi…") return;
+        outgoing[at] = outgoing[at] with { State = state };
+        ShowConversation();
+    }
+
+    private void OnSent(JsonObject m)
+    {
+        var ok = Flag(m, "ok");
+        var reference = m["ref"]?.GetValue<long>() ?? 0;
+        var error = m["error"]?.GetValue<int>() ?? 0;
+        Settings.Log(ok ? "SMS accepté par le réseau" : $"SMS refusé par le téléphone (code {error})");
+        SetState(reference, ok ? "Envoyé" : $"Non envoyé (code {error})");
+        if (ok) { sentTo = Get(m, "address"); RefreshSoon(); }
+        else Note("SMS non envoyé : " + Get(m, "address"));
+    }
+
+    private void Dial()
+    {
+        var number = DialNumber.Text.Trim();
+        if (number.Length == 0) return;
+        if (!link.Connected) Note("Le téléphone n'est pas connecté.");
+        else Send(new JsonObject { ["t"] = "call.dial", ["number"] = number });
+    }
+
+    private void FillCalls(JsonArray list)
+    {
+        Calls.ItemsSource = list.Select(n =>
+        {
+            var o = n!.AsObject();
+            return new CallItem(Get(o, "number"), Get(o, "name"), Get(o, "kind"), o["date"]!.GetValue<long>(), o["seconds"]!.GetValue<long>());
+        }).ToList();
+    }
+
+    private void FillApps(JsonObject m)
+    {
+        if (Flag(m, "first")) apps.Clear();
+        foreach (var n in m["apps"]!.AsArray())
+        {
+            var o = n!.AsObject();
+            BitmapImage? icon = null;
+            if (Get(o, "icon").Length > 0)
+            {
+                icon = new BitmapImage();
+                icon.BeginInit();
+                icon.CacheOption = BitmapCacheOption.OnLoad;
+                icon.StreamSource = new MemoryStream(Convert.FromBase64String(Get(o, "icon")));
+                icon.EndInit();
+            }
+            apps.Add(new AppItem(Get(o, "id"), Get(o, "label"), icon));
+        }
+        ShowApps();
+    }
+
+    private void ShowApps()
+    {
+        var query = AppSearch.Text.Trim();
+        Apps.ItemsSource = apps.Where(a => a.Label.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList();
+    }
+
+    private void OnOpened(string state)
+    {
+        switch (state)
+        {
+            case "opened":
+                NavScreen.IsChecked = true;
+                screen.Start();
+                break;
+            case "asked": Note("Touche la notification sur le téléphone pour ouvrir l'application."); break;
+            case "locked": Note("Déverrouille le téléphone, puis recommence."); break;
+            default: Note("Application introuvable sur le téléphone."); break;
+        }
     }
 
     private void NewMessage()
@@ -364,6 +487,7 @@ partial class MainWindow : Window
         current = null;
         Threads.SelectedItem = null;
         Bubbles.ItemsSource = null;
+        history = [];
         Header.Visibility = Visibility.Collapsed;
         Number.Visibility = Visibility.Visible;
         Number.Clear();
@@ -384,8 +508,20 @@ partial class MainWindow : Window
         var address = Number.Text.Trim();
         var body = Message.Text;
         if (address.Length == 0 || body.Length == 0) return;
-        if (await link.SendAsync(new JsonObject { ["t"] = "sms.send", ["address"] = address, ["body"] = body })) Message.Clear();
-        else Note("SMS non envoyé : le téléphone n'est pas connecté.");
+        var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        outgoing.Add(new Outgoing(now, address, body, now, "Envoi…"));
+        ShowConversation();
+        if (await link.SendAsync(new JsonObject { ["t"] = "sms.send", ["address"] = address, ["body"] = body, ["ref"] = now }))
+        {
+            Message.Clear();
+            await Task.Delay(30_000);
+            SetState(now, "Pas de confirmation du téléphone", true);
+        }
+        else
+        {
+            SetState(now, "Non envoyé");
+            Note("SMS non envoyé : le téléphone n'est pas connecté.");
+        }
     }
 
     private void AddNotification(JsonObject m)
@@ -521,6 +657,20 @@ partial class MainWindow : Window
         AddNotification(new JsonObject { ["key"] = "a", ["app"] = "WhatsApp", ["title"] = "Karim", ["text"] = "On confirme pour samedi ?", ["canReply"] = true, ["old"] = true });
         AddNotification(new JsonObject { ["key"] = "b", ["app"] = "Agenda", ["title"] = "Réunion", ["text"] = "Dans 10 minutes", ["old"] = true });
         if (page == "notifications") NavNotifications.IsChecked = true;
+        if (page == "calls")
+        {
+            NavCalls.IsChecked = true;
+            JsonObject Entry(string number, string name, string kind, long date, long seconds) => new()
+            { ["number"] = number, ["name"] = name, ["kind"] = kind, ["date"] = date, ["seconds"] = seconds };
+            FillCalls(new JsonArray(Entry("+212 6 00 00 00 01", "Salma", "in", now, 185), Entry("+212 6 00 00 00 02", "Yassine", "missed", now - 5_000_000, 0),
+                Entry("+212 5 00 00 00 03", "", "out", now - 90_000_000, 42)));
+        }
+        if (page == "apps")
+        {
+            NavApps.IsChecked = true;
+            FillApps(new JsonObject { ["first"] = true, ["apps"] = new JsonArray(new[] { "Agenda", "Appareil photo", "Messages", "WhatsApp", "YouTube", "Paramètres" }
+                .Select(n => (JsonNode)new JsonObject { ["id"] = n, ["label"] = n }).ToArray()) });
+        }
         if (page == "screen") { NavScreen.IsChecked = true; screen.Demo(); }
         if (page == "settings") { NavSettings.IsChecked = true; ShowPairing(true); }
     }

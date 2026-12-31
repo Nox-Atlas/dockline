@@ -13,9 +13,11 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.CallLog
 import android.provider.Telephony
 import android.telephony.TelephonyManager
 import dockline.core.Crypto
@@ -94,6 +96,9 @@ class LinkService : Service() {
     @Volatile private var stopped = false
     private var network: Network? = null
     private val retry = android.os.Handler(android.os.Looper.getMainLooper())
+    private val changes = android.os.Handler(android.os.Looper.getMainLooper())
+    private val smsChanges = Changes(changes, "sms.changed")
+    private val callChanges = Changes(changes, "calls.changed")
     @Volatile private var retryDelay = 2_000L
 
     // A socket can die while the phone sleeps without noticing: renew it on wake-up and now and then.
@@ -148,6 +153,9 @@ class LinkService : Service() {
             addAction(WAKE)
         }
         registerReceiver(waker, wake, Context.RECEIVER_NOT_EXPORTED)
+        // Also covers what is written on the phone itself. Refused until the permission is granted.
+        runCatching { contentResolver.registerContentObserver(Uri.parse("content://mms-sms/"), true, smsChanges) }
+        runCatching { contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, callChanges) }
         scheduleWake()
         listen()
     }
@@ -169,6 +177,8 @@ class LinkService : Service() {
         retry.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(receiver) }
         runCatching { unregisterReceiver(waker) }
+        runCatching { contentResolver.unregisterContentObserver(smsChanges) }
+        runCatching { contentResolver.unregisterContentObserver(callChanges) }
         runCatching { getSystemService(AlarmManager::class.java).cancel(wakeIntent()) }
         runCatching { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback) }
         runCatching { server?.close() }

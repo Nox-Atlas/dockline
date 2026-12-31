@@ -15,7 +15,7 @@ static class Preview
         foreach (var dark in new[] { false, true })
         {
             Theme.Apply(app, dark);
-            foreach (var page in new[] { "messages", "notifications", "screen", "settings" })
+            foreach (var page in new[] { "messages", "notifications", "calls", "apps", "screen", "settings" })
             {
                 var window = new MainWindow(Settings.Load()) { Left = -4000, ShowActivated = false, ShowInTaskbar = false };
                 window.Show();

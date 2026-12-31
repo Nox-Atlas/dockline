@@ -231,7 +231,7 @@ private fun Action(label: String, sub: String, icon: String, run: () -> Unit) {
 @Composable
 private fun ColumnScope.SettingsTab(state: UiState, act: (UiAction) -> Unit) {
     Group("Autorisations") {
-        Setting("SMS, contacts, appels", "Messages, alertes et caméra", state.phone) { act(UiAction.Phone) }
+        Setting("SMS, contacts, appels", "Messages, appels et caméra", state.phone) { act(UiAction.Phone) }
         Setting("Notifications", "Les voir sur le PC", state.notifications) { act(UiAction.Notifications) }
         Setting("Batterie sans limite", "Rester connecté", state.battery) { act(UiAction.Battery) }
     }
