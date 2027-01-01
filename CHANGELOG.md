@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- PC seulement : le journal note le nombre de conversations reçues, et l'appli signale quand le téléphone n'en envoie aucune.
+
 ## 0.5.1
 
 - Deux applications Android : « Dockline » (allégée, identifiant inchangé) et « Dockline Complète » (contrôle souris et clavier, baisse de luminosité).

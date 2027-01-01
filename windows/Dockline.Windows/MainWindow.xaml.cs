@@ -272,7 +272,12 @@ partial class MainWindow : Window
             switch (Get(m, "t"))
             {
                 case "hello": OnHello(m); break;
-                case "sms.threads": FillThreads(m["threads"]!.AsArray()); break;
+                case "sms.threads":
+                    var threads = m["threads"]!.AsArray();
+                    Settings.Log($"SMS : {threads.Count} conversations reçues");
+                    if (threads.Count == 0) Note("Aucun SMS reçu : sur le téléphone, autorise « SMS, contacts, appels » dans Dockline.");
+                    FillThreads(threads);
+                    break;
                 case "sms.messages": FillConversation(m); break;
                 case "sms.new":
                     Balloon(Get(m, "name"), Get(m, "body"));
@@ -288,7 +293,7 @@ partial class MainWindow : Window
                 case "apps.list": FillApps(m); break;
                 case "app.opened": OnOpened(Get(m, "state")); break;
                 case "screen.state": screen.ShowState(Get(m, "state"), m["control"]?.GetValue<bool>(), m["canDim"]?.GetValue<bool>(), Flag(m, "dimmed")); break;
-                case "notif.status": AccessWarning.Visibility = Flag(m, "access") ? Visibility.Collapsed : Visibility.Visible; break;
+                case "notif.status": Settings.Log($"Accès aux notifications : {Flag(m, "access")}"); AccessWarning.Visibility = Flag(m, "access") ? Visibility.Collapsed : Visibility.Visible; break;
                 case "notif": AddNotification(m); break;
                 case "notif.removed": RemoveNotification(Get(m, "key")); break;
                 case "call": OnCall(Get(m, "state"), Get(m, "name").Length > 0 ? Get(m, "name") : Get(m, "number")); break;
