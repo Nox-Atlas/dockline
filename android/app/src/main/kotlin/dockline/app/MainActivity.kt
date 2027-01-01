@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
             UiAction.Notifications -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             UiAction.Battery, UiAction.Dimming, UiAction.ControlOn, UiAction.ControlOff -> Flavor.act(this, action)
             UiAction.Share -> startActivity(Intent(this, ScreenActivity::class.java))
+            UiAction.SendFile -> startActivity(Intent(this, SendFileActivity::class.java))
             UiAction.Clipboard -> startActivity(Intent(this, ClipActivity::class.java))
             UiAction.Pair -> IntentIntegrator(this).setPrompt("QR code affiché par Dockline sur le PC")
                 .setBeepEnabled(false).setOrientationLocked(false).initiateScan()

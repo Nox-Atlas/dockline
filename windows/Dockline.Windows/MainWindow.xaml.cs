@@ -68,6 +68,8 @@ partial class MainWindow : Window
     private readonly CancellationTokenSource stop = new();
     private readonly Forms.NotifyIcon tray = new() { Text = "Dockline" };
     private readonly ScreenView screen;
+    private readonly FileOutbox outbox;
+    private readonly FileInbox inbox;
     private readonly List<ThreadItem> allThreads = [];
     private readonly ObservableCollection<NotifItem> notifications = [];
     private readonly Dictionary<long, long> seen = [];
@@ -144,8 +146,47 @@ partial class MainWindow : Window
         {
             Neighbours = LocalNetwork.Neighbours()
         });
-        link.Received += m => OnUi(() => OnMessage(m));
-        link.StateChanged += state => OnUi(() => ShowState(state));
+        outbox = new FileOutbox(link.SendAsync);
+        inbox = new FileInbox(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Dockline"),
+            m => _ = link.SendAsync(m));
+        inbox.Saved += path => OnUi(() => Balloon("Fichier reçu", $"{Path.GetFileName(path)} est dans Téléchargements\\Dockline."));
+        inbox.Failed += () => OnUi(() => Note("Fichier du téléphone non reçu."));
+        FileButton.Click += (_, _) =>
+        {
+            var pick = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Envoyer au téléphone" };
+            if (pick.ShowDialog(this) == true) SendFiles(pick.FileNames);
+        };
+        AllowDrop = true;
+        PreviewDragOver += (_, e) =>
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        };
+        PreviewDrop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+            e.Handled = true;
+            SendFiles(paths);
+        };
+        ClearButton.Click += (_, _) => Dismiss(notifications.Select(n => n.Key).ToList());
+        Notifications.AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is Button { Tag: string key }) Dismiss([key]);
+        }));
+        // Files are written as they come, away from the window's thread.
+        link.Received += m =>
+        {
+            var type = m["t"]?.GetValue<string>() ?? "";
+            if (type is "file.ack" or "file.done") outbox.Handle(m);
+            else if (type.StartsWith("file.")) inbox.Handle(m);
+            else OnUi(() => OnMessage(m));
+        };
+        link.StateChanged += state =>
+        {
+            if (state == null) inbox.Abort();
+            OnUi(() => ShowState(state));
+        };
         link.Video += screen.Add;
         link.Trace += line => OnUi(() =>
         {
@@ -568,6 +609,49 @@ partial class MainWindow : Window
         NotificationsCount.Text = notifications.Count.ToString();
         NotificationsBadge.Visibility = notifications.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NoNotification.Visibility = notifications.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void Dismiss(List<string> keys)
+    {
+        if (keys.Count == 0) return;
+        var message = new JsonObject { ["t"] = "notif.dismiss", ["keys"] = new JsonArray(keys.Select(k => (JsonNode)k).ToArray()) };
+        if (!await link.SendAsync(message))
+        {
+            Note("Le téléphone n'est pas connecté.");
+            return;
+        }
+        foreach (var key in keys) RemoveNotification(key);
+    }
+
+    private async void SendFiles(string[] paths)
+    {
+        if (!link.Connected)
+        {
+            Note("Le téléphone n'est pas connecté.");
+            return;
+        }
+        foreach (var path in paths)
+        {
+            var name = Path.GetFileName(path);
+            if (!File.Exists(path))
+            {
+                Note($"Les dossiers ne sont pas envoyés : {name}");
+                continue;
+            }
+            var sent = false;
+            try
+            {
+                await using var source = File.OpenRead(path);
+                var size = source.Length;
+                FileState.Text = $"Envoi de {name}…";
+                FileState.Visibility = Visibility.Visible;
+                sent = await outbox.SendAsync(source, name, size,
+                    done => FileState.Text = $"Envoi de {name} : {(size == 0 ? 100 : done * 100 / size)} %");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Settings.Log($"fichier : {e.GetType().Name}"); }
+            Note(sent ? $"Envoyé au téléphone : {name}" : $"Envoi interrompu : {name}. L'appli du téléphone est-elle en 0.6.0 ?");
+        }
+        FileState.Visibility = Visibility.Collapsed;
     }
 
     private async void SendReply()

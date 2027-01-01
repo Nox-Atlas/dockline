@@ -33,6 +33,8 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Bottom">
+                    <Button x:Name="FileButton" Content="Envoyer un fichier…" ToolTip="Ou glisse des fichiers sur la fenêtre" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="FileState" Style="{StaticResource Hint}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,0,0,8" Visibility="Collapsed"/>
                     <Button x:Name="ClipButton" Padding="14,0" HorizontalContentAlignment="Stretch" Margin="0,0,0,12">
                         <DockPanel>
                             <TextBlock x:Name="ClipState" DockPanel.Dock="Right" Text="Partagé" Foreground="{DynamicResource Acc}"/>
@@ -191,7 +193,10 @@
         </DockPanel>
 
         <DockPanel Grid.Column="1" x:Name="NotificationsPage" Margin="32,24" Visibility="Collapsed">
-            <TextBlock DockPanel.Dock="Top" Text="Notifications" Style="{StaticResource Title}" Margin="0,0,0,12"/>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <Button x:Name="ClearButton" DockPanel.Dock="Right" Content="Tout effacer" ToolTip="Efface ces notifications sur le PC et sur le téléphone"/>
+                <TextBlock Text="Notifications" Style="{StaticResource Title}" VerticalAlignment="Center"/>
+            </DockPanel>
             <Border x:Name="AccessWarning" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="14" Padding="14" Margin="0,0,0,12" Visibility="Collapsed">
                 <TextBlock TextWrapping="Wrap" Text="Le téléphone n'autorise pas Dockline à lire les notifications. Dans l'appli : Réglages, « Notifications »."/>
             </Border>
@@ -205,11 +210,14 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14" Padding="14,10">
+                            <DockPanel>
+                            <Button DockPanel.Dock="Right" Tag="{Binding Key}" Content="✕" Width="30" Height="30" Padding="0" Margin="10,0,0,0" VerticalAlignment="Top" Focusable="False" ToolTip="Effacer aussi sur le téléphone" AutomationProperties.Name="Effacer la notification"/>
                             <StackPanel>
                                 <TextBlock Text="{Binding App}" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Mute}"/>
                                 <TextBlock Text="{Binding Title}" FontWeight="ExtraBold" TextWrapping="Wrap"/>
                                 <TextBlock Text="{Binding Body}" TextWrapping="Wrap" FontSize="13"/>
                             </StackPanel>
+                            </DockPanel>
                             </Border>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

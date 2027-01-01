@@ -281,6 +281,7 @@ class LinkService : Service() {
             runCatching { channel.close() }
             // Nobody left to watch: stop capturing the screen.
             if (settled && !stopped) retry.postDelayed({ if (sessions.isEmpty()) ScreenService.stop(this) }, 8_000)
+            if (settled && sessions.isEmpty()) Files.abort(this)
         }
     }
 

@@ -8,6 +8,7 @@ Dockline relie un téléphone Android à un PC Windows, en Wi-Fi comme en donné
 - Notifications du téléphone sur le PC, avec réponse rapide.
 - Alerte d'appel, décrocher et raccrocher (la voix reste sur le téléphone), journal et appel depuis le PC.
 - Écran du téléphone affiché sur le PC.
+- Fichiers dans les deux sens, et notifications effaçables depuis le PC.
 
 ## Deux applications Android
 

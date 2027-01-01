@@ -30,6 +30,8 @@ class Phone(private val context: Context) {
             "screen.start" -> ScreenService.request(context, message.optInt("bitrate", 1_500_000))
             "screen.stop" -> ScreenService.stop(context)
             "screen.touch", "screen.key", "screen.text", "screen.dim" -> Flavor.handle(message)
+            "file.start", "file.chunk", "file.end", "file.cancel", "file.ack", "file.done" -> Files.handle(context, message)
+            "notif.dismiss" -> message.getJSONArray("keys").let { keys -> NotifListener.dismiss(List(keys.length()) { keys.getString(it) }) }
             "screen.ack" -> ScreenService.ack(message.getInt("n"))
             "calls.list.get" -> Remote.calls(context, ::name)
             "call.dial" -> Remote.dial(context, message.getString("number"))

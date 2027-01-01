@@ -31,6 +31,12 @@ class NotifListener : NotificationListenerService() {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Notification.Action>) = size > 100
         })
 
+        /** Android keeps the notifications it does not let anyone swipe away. */
+        fun dismiss(keys: List<String>) {
+            val listener = instance ?: return
+            keys.forEach { runCatching { listener.cancelNotification(it) } }
+        }
+
         fun reply(context: Context, key: String, text: String) {
             val action = replies[key] ?: return
             val inputs = action.remoteInputs ?: return

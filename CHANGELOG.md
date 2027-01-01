@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Fichiers entre PC et téléphone : bouton ou glisser-déposer sur le PC (reçus dans Téléchargements/Dockline), « Envoyer au PC » dans le partage Android ou dans l'application (reçus dans Téléchargements\\Dockline). Aucune permission ajoutée.
+- Notifications : effacer une par une ou « Tout effacer » depuis le PC, ce qui les efface aussi sur le téléphone.
+- Les deux applications Android et l'application PC doivent être mises à jour.
+
 ## 0.5.2
 
 - PC seulement : le journal note le nombre de conversations reçues, et l'appli signale quand le téléphone n'en envoie aucune.

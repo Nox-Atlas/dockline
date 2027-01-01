@@ -72,7 +72,7 @@ data class UiState(
     val crash: Boolean = false,
 )
 
-enum class UiAction { Phone, Notifications, Battery, Share, Clipboard, Pair, Forget, Details, Crash, Dimming, ControlOn, ControlOff }
+enum class UiAction { Phone, Notifications, Battery, Share, Clipboard, Pair, Forget, Details, Crash, SendFile, Dimming, ControlOn, ControlOff }
 
 private class Palette(
     val bg: Color, val card: Color, val ink: Color, val mute: Color, val line: Color,
@@ -205,6 +205,7 @@ private fun ColumnScope.Home(state: UiState, act: (UiAction) -> Unit) {
     if (state.paired) {
         Action("Partager l'écran", Flavor.SHARE_HINT, SCREEN_ICON) { act(UiAction.Share) }
         Action("Envoyer le presse-papiers", "Envoyer le texte copié au PC", CLIP_ICON) { act(UiAction.Clipboard) }
+        Action("Envoyer un fichier", "Photo ou document, vers le PC", CLIP_ICON) { act(UiAction.SendFile) }
     }
     Action(if (state.paired) "Associer un autre PC" else "Associer un PC", "Scanner son QR code", QR_ICON) { act(UiAction.Pair) }
     if (!state.phone || !state.notifications || !state.battery) {
